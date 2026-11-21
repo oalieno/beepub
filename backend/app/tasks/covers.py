@@ -41,12 +41,16 @@ def make_missing_thumbnails() -> None:
     if not lock.acquire(blocking=False):
         logger.info("Cover thumbnails: a walk is already under way")
         return
+
+    def progress(seen: int, made: int) -> None:
+        # Only while it is making some: a library that has them all says
+        # nothing.
+        if made:
+            logger.info(f"Cover thumbnails: {seen} covers looked at, {made} made")
+
     try:
         seen, made, failed = storage.make_missing_thumbnails(
-            settings.covers_dir,
-            on_progress=lambda seen, made: logger.info(
-                f"Cover thumbnails: {seen} covers looked at, {made} made"
-            ),
+            settings.covers_dir, on_progress=progress
         )
         if made or failed:
             logger.info(
