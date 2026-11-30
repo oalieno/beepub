@@ -1,9 +1,10 @@
 """Invariant: every Book lives in at most one Library, and every Book in a
 Work shares that Library with its Work siblings.
 
-Why: /books/me's display logic relies on the primary edition of a Work being
-accessible to any user who can access any sibling. Holding "all editions in
-a Work share a single library" + "books are 1:N library" guarantees that.
+Why: the grouped library shows one card for all the editions of a Work, so
+whoever can see one of them must be able to see the others. Holding "all
+editions in a Work share a single library" + "books are 1:N library"
+guarantees that.
 
 These helpers are the gatekeepers; they don't write to the DB themselves.
 Callers raise HTTP errors from the ValueError messages.

@@ -114,6 +114,17 @@ async def list_series(
     result = await db.execute(
         text(f"""
             WITH accessible AS ({accessible}),
+            -- Read in one edition is read: its work's others count too.
+            read_books AS (
+                SELECT book_id FROM user_book_interactions
+                WHERE user_id = :uid AND reading_status = 'read'
+                UNION
+                SELECT sibling.id
+                FROM user_book_interactions ubi
+                JOIN books b ON b.id = ubi.book_id
+                JOIN books sibling ON sibling.work_id = b.work_id
+                WHERE ubi.user_id = :uid AND ubi.reading_status = 'read'
+            ),
             series_books AS (
                 SELECT
                     b.id AS book_id,
@@ -122,11 +133,10 @@ async def list_series(
                     coalesce(b.series, b.epub_series) AS series_name,
                     coalesce(b.series_index, b.epub_series_index) AS idx,
                     b.created_at AS created_at,
-                    ubi.reading_status AS reading_status
+                    (rb.book_id IS NOT NULL) AS is_read
                 FROM books b
                 JOIN accessible a ON a.book_id = b.id
-                LEFT JOIN user_book_interactions ubi
-                    ON ubi.book_id = b.id AND ubi.user_id = :uid
+                LEFT JOIN read_books rb ON rb.book_id = b.id
                 WHERE b.series_key IS NOT NULL
             ),
             agg AS (
@@ -135,7 +145,7 @@ async def list_series(
                     series_key,
                     max(series_name) AS series_name,
                     count(*) AS book_count,
-                    count(*) FILTER (WHERE reading_status = 'read') AS read_count,
+                    count(*) FILTER (WHERE is_read) AS read_count,
                     (array_agg(book_id ORDER BY idx ASC NULLS LAST, created_at ASC))[1]
                         AS cover_book_id
                 FROM series_books
@@ -472,4 +482,5 @@ async def _hydrate_grouped_books(db: AsyncSession, user: User, book_ids: list) -
     books = (
         (await db.execute(select(Book).where(Book.id.in_(book_ids)))).scalars().all()
     )
-    return {card.id: card for card in await book_cards(db, user.id, books)}
+    cards = await book_cards(db, user.id, books, for_work=True)
+    return {card.id: card for card in cards}

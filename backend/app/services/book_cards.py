@@ -8,10 +8,14 @@ in the library and none on the discover page.)
 
 What the card says about the reader:
 
-- status and favourite are the work's: the furthest any edition of it
-  has got, and a favourite on any of them (``work_propagation``);
-- rating and progress are this edition's own — a percentage through one
-  translation says nothing about another;
+- status, favourite, rating and progress are this edition's own: each
+  edition is a book the reader picks, reads and marks by itself;
+- except where one card stands for every edition of a work (the grouped
+  library, the discover page: ``for_work=True``). There status and
+  favourite are the work's — the furthest any edition has got, and a
+  favourite on any of them (``work_propagation``). Progress stays the
+  edition's: a percentage through one translation says nothing about
+  another;
 - how many editions the work has, when it has more than this one.
 """
 
@@ -31,20 +35,31 @@ from app.services.work_propagation import (
 
 
 async def book_cards(
-    db: AsyncSession, user_id: uuid.UUID, books: Sequence[Book]
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    books: Sequence[Book],
+    *,
+    for_work: bool = False,
 ) -> list[BookWithInteractionOut]:
-    """The cards for these books, in the order given."""
+    """The cards for these books, in the order given.
+
+    ``for_work``: each card stands for all the editions of its work.
+    """
     if not books:
         return []
     ids = [b.id for b in books]
     edition_counts = await get_edition_count_map(db, ids)
-    propagated = await get_work_propagated_interactions(db, ids, user_id)
+    propagated = (
+        await get_work_propagated_interactions(db, ids, user_id) if for_work else {}
+    )
     own = {
         row.book_id: row
         for row in (
             await db.execute(
                 select(
                     UserBookInteraction.book_id,
+                    UserBookInteraction.reading_status,
+                    UserBookInteraction.is_favorite,
                     UserBookInteraction.rating,
                     UserBookInteraction.reading_progress,
                 ).where(
@@ -59,12 +74,14 @@ async def book_cards(
     for book in books:
         card = BookWithInteractionOut.model_validate(book)
         card.edition_count = edition_counts.get(book.id)
+        mine = own.get(book.id)
         shared = propagated.get(book.id)
         if shared:
-            status = shared["reading_status"]
+            status, card.is_favorite = shared["reading_status"], shared["is_favorite"]
             card.reading_status = ReadingStatus(status) if status else None
-            card.is_favorite = shared["is_favorite"]
-        mine = own.get(book.id)
+        elif mine:
+            status, card.is_favorite = mine.reading_status, mine.is_favorite
+            card.reading_status = ReadingStatus(status) if status else None
         if mine:
             card.user_rating = mine.rating
             progress = mine.reading_progress or {}

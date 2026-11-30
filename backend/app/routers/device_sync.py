@@ -42,7 +42,6 @@ from app.models.reading import (
 from app.models.user import User
 from app.routers.interactions import (
     _get_or_create_interaction,
-    _sync_sibling_interactions,
 )
 from app.schemas.reading import (
     BookSyncRequest,
@@ -174,17 +173,14 @@ async def _merge_highlights(
 
 def _merge_interaction_fields(
     interaction: UserBookInteraction, body: SyncInteractionIn
-) -> dict:
+) -> None:
     """Per-group LWW for the manually-edited interaction fields.
 
     A group merges only when the client sent its stamp, and wins only when
     strictly newer than the server's (ties → server, matching the highlight
     rule). A NULL server stamp loses — it means the field was never set (or
     predates the stamps, where the migration backfilled from updated_at).
-    Returns the changed columns for sibling propagation; rating and notes
-    stay per-edition there, mirroring the web PUTs.
     """
-    propagate: dict = {}
     if body.status_updated_at is not None and (
         interaction.status_updated_at is None
         or body.status_updated_at > interaction.status_updated_at
@@ -193,12 +189,6 @@ def _merge_interaction_fields(
         interaction.started_at = body.started_at
         interaction.finished_at = body.finished_at
         interaction.status_updated_at = body.status_updated_at
-        propagate.update(
-            reading_status=body.reading_status,
-            started_at=body.started_at,
-            finished_at=body.finished_at,
-            status_updated_at=body.status_updated_at,
-        )
     if body.rating_updated_at is not None and (
         interaction.rating_updated_at is None
         or body.rating_updated_at > interaction.rating_updated_at
@@ -212,17 +202,12 @@ def _merge_interaction_fields(
         # The schema guarantees is_favorite accompanies the stamp.
         interaction.is_favorite = bool(body.is_favorite)
         interaction.favorite_updated_at = body.favorite_updated_at
-        propagate.update(
-            is_favorite=bool(body.is_favorite),
-            favorite_updated_at=body.favorite_updated_at,
-        )
     if body.notes_updated_at is not None and (
         interaction.notes_updated_at is None
         or body.notes_updated_at > interaction.notes_updated_at
     ):
         interaction.notes = body.notes
         interaction.notes_updated_at = body.notes_updated_at
-    return propagate
 
 
 def _stored_last_read(progress: dict | None) -> datetime | None:
@@ -279,7 +264,7 @@ async def sync_reading_state(
     favorite/notes): per-group LWW by their own stamps. Synced progress never
     records reading activity — streaks stay a live-reading signal.
     """
-    book = await get_accessible_book(book_id, current_user, db)
+    await get_accessible_book(book_id, current_user, db)
 
     if body.highlights:
         await _merge_highlights(db, current_user.id, book_id, body.highlights)
@@ -304,13 +289,7 @@ async def sync_reading_state(
             client_won = True
 
     if body.interaction is not None:
-        propagate = _merge_interaction_fields(interaction, body.interaction)
-        # Same propagation the web PUTs do — editions of one Work share
-        # status and favorite.
-        if propagate and book.work_id:
-            await _sync_sibling_interactions(
-                current_user.id, book.work_id, book_id, propagate, db
-            )
+        _merge_interaction_fields(interaction, body.interaction)
 
     await db.commit()
 

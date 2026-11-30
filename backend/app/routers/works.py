@@ -107,8 +107,8 @@ async def create_work(
         )
         return _work_to_out(result.scalar_one())
 
-    # Invariant: a Work cannot span libraries. /books/me relies on this
-    # (primary edition must be accessible to any user who can access a sibling).
+    # Invariant: a Work cannot span libraries (the grouped library shows
+    # one card for all of its editions; see services/work_library.py).
     from app.services.work_library import assert_books_share_single_library
 
     try:

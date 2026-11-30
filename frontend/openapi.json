@@ -9374,6 +9374,7 @@
     },
     "/api/books/me": {
       "get": {
+        "description": "The books this reader has a status, favorite or place for.\n\nEach edition of a Work is a book of its own here, with its own status\nand progress: two being read are two cards, and each opens at its own\nplace. Only the library's grouped list folds editions together.",
         "operationId": "list_my_books_api_books_me_get",
         "parameters": [
           {

@@ -760,7 +760,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List My Books */
+        /**
+         * List My Books
+         * @description The books this reader has a status, favorite or place for.
+         *
+         *     Each edition of a Work is a book of its own here, with its own status
+         *     and progress: two being read are two cards, and each opens at its own
+         *     place. Only the library's grouped list folds editions together.
+         */
         get: operations["list_my_books_api_books_me_get"];
         put?: never;
         post?: never;

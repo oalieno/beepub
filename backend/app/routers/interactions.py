@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import errors
 from app.database import get_db
 from app.deps import get_current_user
-from app.models.book import Book
 from app.models.reading import (
     WEB_DEVICE_ID,
     Highlight,
@@ -101,23 +100,10 @@ async def update_favorite(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    book = await get_accessible_book(book_id, current_user, db)
+    await get_accessible_book(book_id, current_user, db)
     interaction = await _get_or_create_interaction(current_user.id, book_id, db)
     interaction.is_favorite = body.is_favorite
     interaction.favorite_updated_at = datetime.now(UTC)
-
-    # Sync to all sibling editions in the same Work
-    if book.work_id:
-        await _sync_sibling_interactions(
-            current_user.id,
-            book.work_id,
-            book_id,
-            {
-                "is_favorite": body.is_favorite,
-                "favorite_updated_at": interaction.favorite_updated_at,
-            },
-            db,
-        )
 
     await db.commit()
     return {"status": "updated"}
@@ -132,7 +118,7 @@ async def update_reading_status(
 ):
     from app.models.reading import ReadingStatus
 
-    book = await get_accessible_book(book_id, current_user, db)
+    await get_accessible_book(book_id, current_user, db)
     if body.reading_status is not None:
         valid = {s.value for s in ReadingStatus}
         if body.reading_status not in valid:
@@ -145,21 +131,6 @@ async def update_reading_status(
     interaction.started_at = body.started_at
     interaction.finished_at = body.finished_at
     interaction.status_updated_at = datetime.now(UTC)
-
-    # Sync to all sibling editions in the same Work
-    if book.work_id:
-        await _sync_sibling_interactions(
-            current_user.id,
-            book.work_id,
-            book_id,
-            {
-                "reading_status": body.reading_status,
-                "started_at": body.started_at,
-                "finished_at": body.finished_at,
-                "status_updated_at": interaction.status_updated_at,
-            },
-            db,
-        )
 
     await db.commit()
     return {"status": "updated"}
@@ -431,34 +402,6 @@ async def _get_or_create_interaction(
         )
     )
     return result.scalar_one()
-
-
-async def _sync_sibling_interactions(
-    user_id: uuid.UUID,
-    work_id: uuid.UUID,
-    exclude_book_id: uuid.UUID,
-    values: dict,
-    db: AsyncSession,
-) -> None:
-    """Propagate interaction fields to all sibling editions in one upsert."""
-    sib_result = await db.execute(
-        select(Book.id).where(Book.work_id == work_id, Book.id != exclude_book_id)
-    )
-    sibling_ids = [row[0] for row in sib_result.all()]
-    if not sibling_ids:
-        return
-    stmt = pg_insert(UserBookInteraction).values(
-        [
-            {"user_id": user_id, "book_id": sib_id, "is_favorite": False, **values}
-            for sib_id in sibling_ids
-        ]
-    )
-    await db.execute(
-        stmt.on_conflict_do_update(
-            index_elements=["user_id", "book_id"],
-            set_={**values, "updated_at": func.now()},
-        )
-    )
 
 
 # --- Book Reports ---

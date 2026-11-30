@@ -110,7 +110,10 @@ async def get_discover_recommendations(
             seed_titles[row[0]] = row[1] or row[2] or ""
 
     items = await book_cards(
-        db, current_user.id, [books[bid] for bid in book_ids if bid in books]
+        db,
+        current_user.id,
+        [books[bid] for bid in book_ids if bid in books],
+        for_work=True,
     )
     for item in items:
         seed_id = seed_map.get(item.id)
@@ -151,7 +154,9 @@ async def get_discover_browse(
 
     cards = {
         card.id: card
-        for card in await book_cards(db, current_user.id, list(book_map.values()))
+        for card in await book_cards(
+            db, current_user.id, list(book_map.values()), for_work=True
+        )
     }
 
     sections = []
