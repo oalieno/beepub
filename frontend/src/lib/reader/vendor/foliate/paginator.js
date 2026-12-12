@@ -331,6 +331,9 @@ class View {
             'min-height': 'none', 'min-width': 'none',
             // fix glyph clipping in WebKit
             '-webkit-line-box-contain': 'block glyphs replaced',
+            // BeePub: what the book's vw and vh are measured in (../../page-units.ts)
+            '--beepub-vw': `${(vertical ? width : columnWidth) / 100}px`,
+            '--beepub-vh': `${(vertical ? columnWidth : height) / 100}px`,
         })
         setStylesImportant(doc.body, {
             'max-height': 'none',
@@ -679,14 +682,10 @@ export class Paginator extends HTMLElement {
         this.sections = book.sections
         book.transformTarget?.addEventListener('data', ({ detail }) => {
             if (detail.type !== 'text/css') return
-            const w = innerWidth
-            const h = innerHeight
             detail.data = Promise.resolve(detail.data).then(data => data
                 // unprefix as most of the props are (only) supported unprefixed
                 .replace(/(?<=[{\s;])-epub-/gi, '')
-                // replace vw and vh as they cause problems with layout
-                .replace(/(\d*\.?\d+)vw/gi, (_, d) => parseFloat(d) * w / 100 + 'px')
-                .replace(/(\d*\.?\d+)vh/gi, (_, d) => parseFloat(d) * h / 100 + 'px')
+                // BeePub: vw and vh are replaced by ../../page-units.ts
                 // `page-break-*` unsupported in columns; replace with `column-break-*`
                 .replace(/page-break-(after|before|inside)\s*:/gi, (_, x) =>
                     `-webkit-column-break-${x}:`)

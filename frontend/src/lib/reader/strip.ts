@@ -52,6 +52,7 @@
  */
 import type { Book, NavTarget } from "./core";
 import { getVisibleRange } from "./vendor/foliate/paginator.js";
+import { PAGE_HEIGHT_UNIT, PAGE_WIDTH_UNIT } from "./page-units";
 
 export interface StripLayout {
   /** The reader's left/right and top/bottom margins, px. */
@@ -508,9 +509,19 @@ export class ScrollStrip {
   #layoutCss(vertical: boolean): string {
     const { marginX, marginY, measure, verticalMeasure } = this.#o.layout();
     const mode = vertical ? "vertical-rl" : "horizontal-tb";
+    // The book's viewport units: the screen's text area (page-units.ts).
+    const { clientWidth, clientHeight } = this.#scroller;
+    const textWidth = vertical
+      ? clientWidth
+      : Math.min(measure, clientWidth - marginX * 2);
+    const textHeight = vertical
+      ? Math.min(verticalMeasure, clientHeight - marginY * 2)
+      : clientHeight;
     // Across the lines the chapter is as long as its text; along them it
     // has the screen, less the margins, up to the longest line allowed.
     return `html {
+  ${PAGE_WIDTH_UNIT}: ${textWidth / 100}px;
+  ${PAGE_HEIGHT_UNIT}: ${textHeight / 100}px;
   box-sizing: border-box !important;
   writing-mode: ${mode} !important;
   ${vertical ? "height: 100% !important; width: auto !important;" : "width: auto !important; height: auto !important;"}
