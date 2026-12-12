@@ -20,6 +20,7 @@ import { searchMatcher } from "./vendor/foliate/search.js";
 import { textWalker } from "./vendor/foliate/text-walker.js";
 import type { BookLoader } from "./loaders/types";
 import { SectionLoadError, isSectionLoadError } from "./load-error";
+import { keepHangingIndents } from "./indents";
 import { keepInert } from "./inert";
 import { measureByPage } from "./page-units";
 import { ImagePrefetcher } from "./prefetch";
@@ -420,6 +421,40 @@ function markPlates(doc: Document) {
     const display = doc.defaultView?.getComputedStyle(block).display;
     if (display === "block") block.setAttribute(PLATE_ATTR, "");
   }
+}
+
+const LEAD_ATTR = "data-beepub-lead";
+const LEAD_CSS = `
+[${LEAD_ATTR}] {
+  margin-block: 0 !important;
+  padding-block: 0 !important;
+  border-block: 0 !important;
+  min-block-size: 0 !important;
+  line-height: 0 !important;
+}`;
+
+/** A section that opens with a picture: the empty elements before it (a
+ *  heading kept for the table of contents, a blank paragraph) take no
+ *  room. A picture as large as the page did not fit after them, and the
+ *  section began with an empty page. */
+function markLeads(doc: Document) {
+  const picture = doc.body.querySelector("img, svg");
+  if (!picture) return;
+  const before: Element[] = [];
+  const walker = doc.createTreeWalker(doc.body, 5 /* elements and text */);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node === picture) break;
+    if (node.nodeType === 1) {
+      const el = node as Element;
+      if (el.matches("hr, video, audio, canvas, object, table")) return;
+      if (!el.contains(picture)) before.push(el);
+    } else if (
+      /\S/.test((node as Text).data) &&
+      !node.parentElement?.closest("style, script")
+    )
+      return;
+  }
+  for (const el of before) el.setAttribute(LEAD_ATTR, "");
 }
 
 // ----------------------------------------------------------------- sections
@@ -1728,7 +1763,10 @@ export class ReaderCore {
     const [before, after] = Array.isArray(this.#styles)
       ? this.#styles
       : ["", this.#styles];
-    return [before, after + PLATE_CSS + (forced ? writingModeCss(forced) : "")];
+    return [
+      before,
+      after + PLATE_CSS + LEAD_CSS + (forced ? writingModeCss(forced) : ""),
+    ];
   }
 
   /** The writing mode in force: the one asked for, else the one settled
@@ -1981,7 +2019,9 @@ export class ReaderCore {
     const rtl = doc.body.dir === "rtl" || style?.direction === "rtl";
     if (this.forcedWritingMode() === "vertical") this.#combineNumbers(doc);
     if (vertical) markPlates(doc);
+    markLeads(doc);
     openBoxes(doc);
+    keepHangingIndents(doc);
     return { vertical, rtl };
   }
 

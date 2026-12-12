@@ -209,6 +209,64 @@ const setStylesImportant = (el, styles) => {
     for (const [k, v] of Object.entries(styles)) style.setProperty(k, v, 'important')
 }
 
+// BeePub: the body from its start to the last thing there is to see in it.
+// Books end chapters with empty paragraphs and line breaks; those that run
+// over the last page's foot made one more page, with nothing on it.
+const INK = 'img, svg, video, audio, canvas, object, iframe, hr, math, input'
+const selectInk = (range, doc) => {
+    range.selectNodeContents(doc.body)
+    const walker = doc.createTreeWalker(doc.body, 5 /* elements and text */)
+    let node = walker.currentNode
+    for (let child; (child = walker.lastChild());) node = child
+    for (walker.currentNode = node; node && node !== doc.body; node = walker.previousNode()) {
+        const el = node.nodeType === 3 ? node.parentElement : node
+        if (el.closest('style, script') || el.checkVisibility?.() === false) continue
+        if (node.nodeType === 3) {
+            // (A line may end in a row of wide spaces, hanging past its edge.)
+            const end = node.data.trimEnd().length
+            if (!end) continue
+            const whole = node.parentElement.closest('svg, math')
+            return whole ? range.setEndAfter(whole) : range.setEnd(node, end)
+        }
+        if (node.matches(INK)
+            || doc.defaultView.getComputedStyle(node).backgroundImage !== 'none')
+            return range.setEndAfter(node.parentElement?.closest('svg, object') ?? node)
+    }
+}
+
+// BeePub: the size limits a book sets on its pictures, read before the first of our
+// own is written over them.
+const bookLimits = new WeakMap()
+const limitsOf = el => {
+    if (!bookLimits.has(el)) {
+        const { maxHeight, maxWidth } = el.ownerDocument.defaultView.getComputedStyle(el)
+        bookLimits.set(el, { maxHeight, maxWidth })
+    }
+    return bookLimits.get(el)
+}
+
+// BeePub: what stands round a picture across the lines: the padding,
+// border and margin of every block it is in, and in vertical writing the
+// half line its baseline leaves beside it. A picture as large as the page
+// did not fit with these, and went to the next page, leaving its frame
+// alone on an empty one.
+const frameOf = (el, vertical) => {
+    const win = el.ownerDocument.defaultView
+    let sum = 0
+    for (let at = el.parentElement; at && at !== el.ownerDocument.documentElement; at = at.parentElement) {
+        const s = win.getComputedStyle(at)
+        if (s.display.startsWith('inline')) continue
+        for (const k of ['paddingBlockStart', 'paddingBlockEnd', 'borderBlockStartWidth',
+            'borderBlockEndWidth', 'marginBlockStart', 'marginBlockEnd'])
+            sum += Math.max(0, parseFloat(s[k]) || 0)
+        if (vertical && at === el.parentElement) {
+            const line = parseFloat(s.lineHeight)
+            sum += (Number.isNaN(line) ? parseFloat(s.fontSize) * 1.5 : line) / 2
+        }
+    }
+    return Math.ceil(sum)
+}
+
 class View {
     #observer = new ResizeObserver(() => this.expand())
     #element = document.createElement('div')
@@ -268,9 +326,9 @@ class View {
                 this.#vertical = vertical
                 this.#rtl = rtl
 
-                this.#contentRange.selectNodeContents(doc.body)
                 const layout = beforeRender?.({ vertical, rtl, background })
                 this.#iframe.style.display = 'block'
+                selectInk(this.#contentRange, doc)
                 this.render(layout)
                 this.#observer.observe(doc.body)
 
@@ -349,15 +407,18 @@ class View {
         const doc = this.document
         for (const el of doc.body.querySelectorAll('img, svg, video')) {
             // preserve max size if they are already set
-            const { maxHeight, maxWidth } = doc.defaultView.getComputedStyle(el)
+            // (BeePub: by the book, not by this method the last time it ran)
+            const { maxHeight, maxWidth } = limitsOf(el)
+            // BeePub: room for the frame, unless that is most of the page
+            const frame = Math.min(frameOf(el, vertical), (vertical ? width : height) * 0.4)
             setStylesImportant(el, {
                 'max-height': vertical
                     ? (maxHeight !== 'none' && maxHeight !== '0px' ? maxHeight : '100%')
-                    : `${height - margin * 2}px`,
+                    : `${height - Math.max(margin * 2, frame)}px`,
                 // BeePub: the vertical grid already keeps the margin outside
                 // the container, so its width is the page's.
                 'max-width': vertical
-                    ? `${width}px`
+                    ? `${width - frame}px`
                     : (maxWidth !== 'none' && maxWidth !== '0px' ? maxWidth : '100%'),
                 'object-fit': 'contain',
                 'page-break-inside': 'avoid',
@@ -375,7 +436,8 @@ class View {
             const rootRect = documentElement.getBoundingClientRect()
             // offset caused by column break at the start of the page
             // which seem to be supported only by WebKit and only for horizontal writing
-            const contentStart = this.#vertical ? 0
+            // (BeePub: in vertical writing, the pages before the first thing in the range)
+            const contentStart = this.#vertical ? Math.max(0, contentRect.top - rootRect.top)
                 : this.#rtl ? rootRect.right - contentRect.right : contentRect.left - rootRect.left
             const contentSize = contentStart + contentRect[side]
             const pageCount = Math.ceil(contentSize / this.#size)
