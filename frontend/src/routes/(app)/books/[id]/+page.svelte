@@ -230,10 +230,10 @@
       await Promise.all(secondaryFetches);
     } catch (e) {
       if (!current()) return;
-      // Gone (deleted) or out of reach is a page state, not a toast;
-      // anything else — a network hiccup, a 5xx — keeps the toast.
+      // Gone (deleted), out of reach or no book's address at all (422) is
+      // a page state, not a toast; anything else — a network hiccup, a 5xx — keeps the toast.
       const status = (e as { status?: number }).status;
-      if (status === 404 || status === 403) notFound = true;
+      if (status === 404 || status === 403 || status === 422) notFound = true;
       else toastStore.error((e as Error).message);
     } finally {
       // (The newer load owns the skeleton now.)

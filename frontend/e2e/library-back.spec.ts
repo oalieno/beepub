@@ -147,3 +147,34 @@ test("after Back, a search from the search window is the one listed", async ({
   await page.goBack();
   await expectSearch(page, LAMP, LAMP, TIDE);
 });
+
+test("Back pressed while a reloaded book page is still starting", async ({
+  page,
+}) => {
+  await page.goto("/libraries/all");
+  await searchBox(page).fill(TIDE);
+  await expect(page).toHaveURL(/search=/);
+  await card(page, TIDE).click();
+  await expect(page.getByRole("heading", { name: TIDE })).toBeVisible();
+
+  // The app's code is slow to come: Back lands before any of it runs.
+  let slow = true;
+  await page.route(/\/_app\/immutable\/entry\//, async (route) => {
+    if (slow) await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue().catch(() => {});
+  });
+  await page.reload({ waitUntil: "commit" });
+  await page.waitForFunction(() => document.readyState !== "loading");
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.hasAttribute("data-started"),
+    ),
+  ).toBe(false);
+  slow = false;
+  await page.evaluate(() => history.back());
+  await expectSearch(page, TIDE, TIDE, LAMP);
+
+  // The router is the one following Back from here.
+  await openAndReturn(page, TIDE);
+  await expectSearch(page, TIDE, TIDE, LAMP);
+});

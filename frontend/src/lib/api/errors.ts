@@ -68,5 +68,7 @@ export function errorMessage(body: {
 }): string | null {
   const known = typeof body.code === "string" ? MESSAGES[body.code] : null;
   if (known) return known();
-  return body.detail ? String(body.detail) : null;
+  // (A request the backend could not read at all answers with a list of
+  // what was wrong with it, for a developer: nothing to show.)
+  return typeof body.detail === "string" && body.detail ? body.detail : null;
 }

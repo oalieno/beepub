@@ -24,5 +24,8 @@ describe("errorMessage", () => {
 
   it("says nothing for a body that says nothing", () => {
     expect(errorMessage({})).toBeNull();
+    expect(
+      errorMessage({ detail: [{ type: "uuid_parsing", loc: ["path"] }] }),
+    ).toBeNull();
   });
 });

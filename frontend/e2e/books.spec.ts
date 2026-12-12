@@ -161,6 +161,13 @@ test("the back button works while a book is still loading", async ({
 });
 
 test("a book that isn't there gets a page, not a toast", async ({ page }) => {
+  // An address that is no book's id at all.
+  await page.goto("/books/not-a-book");
+  await expect(
+    page.getByRole("heading", { name: "This book isn't here" }),
+  ).toBeVisible();
+  await expect(page.getByText("[object Object]")).toHaveCount(0);
+
   await page.goto("/books/00000000-0000-4000-8000-000000000000");
   await expect(
     page.getByRole("heading", { name: "This book isn't here" }),

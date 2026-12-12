@@ -37,6 +37,22 @@
         } catch (e) {}
       })();
     </script>
+    <script>
+      // Back or forward pressed while the page is still starting (just
+      // reloaded, say): the address changes, but the router is not there
+      // to follow it, and would start on the wrong page. The page at the
+      // new address is loaded instead. routes/+layout.svelte says when
+      // the router has taken over (data-started).
+      (function () {
+        var served = location.pathname + location.search;
+        addEventListener("popstate", function onpop() {
+          if (document.documentElement.hasAttribute("data-started"))
+            removeEventListener("popstate", onpop);
+          else if (location.pathname + location.search !== served)
+            location.reload();
+        });
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta

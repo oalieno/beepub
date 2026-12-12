@@ -39,6 +39,9 @@
   let showIntro = $state(browser && isNative());
 
   onMount(() => {
+    // The router listens for Back once this first mount is done; until
+    // then app.html does.
+    setTimeout(() => document.documentElement.setAttribute("data-started", ""));
     if (isNative())
       void SplashScreen.hide({ fadeOutDuration: 0 }).catch(() => {});
     initNetworkWatcher();
