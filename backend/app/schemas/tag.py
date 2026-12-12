@@ -17,6 +17,13 @@ class BookTagOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CuratedTagOut(BaseModel):
+    tag: str
+    label: str
+    label_hans: str
+    category: str
+
+
 class TagWithCount(BaseModel):
     tag: str
     label: str

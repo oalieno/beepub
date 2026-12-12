@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.book import Book
 from app.plugins.metadata import registry
+from app.services.own_tags import follows_automatic_tags
 
 logger = logging.getLogger(__name__)
 
@@ -244,7 +245,7 @@ def _missing_filters(job_type: str, *, metadata_target: int | None = None):
         )
 
     elif job_type == "auto_tag":
-        return [Book.has_tags.is_(False)], None
+        return [Book.has_tags.is_(False), follows_automatic_tags()], None
 
     elif job_type == "metadata_backfill":
         target = (

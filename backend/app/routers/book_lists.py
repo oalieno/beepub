@@ -221,7 +221,8 @@ async def list_all_books(
         base_query = base_query.where(
             or_(
                 Book.tags.any(tag),
-                Book.epub_tags.any(tag),
+                # The file's tags count until the owner writes their own.
+                and_(Book.tags.is_(None), Book.epub_tags.any(tag)),
                 Book.id.in_(select(BookTag.book_id).where(BookTag.tag == tag)),
             )
         )

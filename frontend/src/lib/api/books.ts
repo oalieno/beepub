@@ -1,5 +1,6 @@
 import { get, post, postForStream, put, patch, del, apiBase } from "./client";
 import { noteBookEdited } from "#lib/stores/editedBooks.ts";
+import type { CuratedTag } from "#lib/tags.ts";
 import type {
   ZhConversion,
   ZhConversionPreview,
@@ -164,6 +165,8 @@ export const booksApi = {
     titles?: Record<string, string>;
     tags_add?: string[];
     tags_remove?: string[];
+    // The language the tags were shown in.
+    locale?: "en" | "zh-Hant" | "zh-Hans";
     authors?: string[];
     publisher?: string;
     series?: string;
@@ -181,6 +184,10 @@ export const booksApi = {
   getCoverUrl: (bookId: string) => `${apiBase()}/books/${bookId}/cover`,
 
   refreshMetadata: (bookId: string) => post(`/books/${bookId}/refresh`),
+
+  /** The tags a book edited by its owner would go back to. */
+  getAutomaticTags: (bookId: string) =>
+    get(`/books/${bookId}/tags/automatic`) as Promise<CuratedTag[]>,
 
   getExternal: (bookId: string) =>
     get(`/books/${bookId}/external`) as Promise<ExternalMetadataOut[]>,

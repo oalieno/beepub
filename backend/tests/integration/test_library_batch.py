@@ -400,16 +400,25 @@ async def test_batch_tags_added_and_removed(admin_client):
     assert second["display_tags"] == ["科普", "海洋"]
     assert third["display_tags"] == ["科普", "海洋"]
 
-    # Taking off what was added leaves the first book on its own tags
-    # again, with no override; a tag no book has changes nothing.
+    # Once edited the list is the owner's, whatever it comes to read; a
+    # tag no book has changes nothing.
     response = await admin_client.patch(
         "/api/books/metadata",
         json={"book_ids": ids[:1], "tags_remove": ["科普", "沒有這個"]},
     )
     assert response.status_code == 200, response.text
     first = await _get(admin_client, ids[0])
-    assert first["tags"] is None and not first["field_sources"]
-    assert first["display_tags"] == ["海洋", "圖鑑"]
+    assert first["tags"] == ["海洋", "圖鑑"]
+    assert first["field_sources"] == {"tags": "manual"}
+
+    # The last one off leaves a book with no tags, not one on its file's.
+    response = await admin_client.patch(
+        "/api/books/metadata",
+        json={"book_ids": ids[:1], "tags_remove": ["海洋", "圖鑑"]},
+    )
+    assert response.status_code == 200, response.text
+    first = await _get(admin_client, ids[0])
+    assert first["tags"] == [] and first["display_tags"] == []
 
     response = await admin_client.patch(
         "/api/books/metadata",

@@ -7,6 +7,7 @@
   import { authedSrc } from "#lib/actions/authedSrc.ts";
   import { getMetadataSources } from "#lib/stores/metadataSources.ts";
   import { toastStore } from "#lib/stores/toast.ts";
+  import { tagName, tagsToEdit } from "#lib/tags.ts";
   import * as m from "#lib/paraglide/messages.js";
   import { ExternalLink, ImageIcon, Layers } from "@lucide/svelte";
   import BackButton from "#lib/components/BackButton.svelte";
@@ -60,6 +61,13 @@
     description: "",
   });
   let fieldSources = $state<Record<string, string>>({});
+
+  // Tags have no original to fall back to by being emptied: a book may
+  // have none. Untouched, they stay whose they were; "Automatic" among the
+  // versions gives them back.
+  let tagsStart = $state("");
+  let tagsGivenBack = $state(false);
+  let automaticTags = $state("");
   let pool = $state<PoolEntry[]>([]);
   let sources = $state<MetadataSourceOut[]>([]);
   // Which versions dialog is open: a field key, "cover", or null.
@@ -126,13 +134,18 @@
               ? String(loaded.series_index)
               : ""
             : originalValue("series_index"),
-        tags: loaded.tags?.length
-          ? loaded.tags.join(", ")
-          : originalValue("tags"),
+        tags: tagsToEdit(loaded).join(", "),
         description: loaded.description ?? originalValue("description"),
       };
 
       fieldSources = { ...(loaded.field_sources ?? {}) };
+      tagsStart = automaticTags = form.tags;
+      if (loaded.tags)
+        automaticTags = (
+          await booksApi.getAutomaticTags(bookId).catch(() => [])
+        )
+          .map(tagName)
+          .join(", ");
 
       pool = rows
         .filter((row) => row.record)
@@ -209,6 +222,7 @@
   }
 
   function currentValue(field: string): string {
+    if (field === "tags") return form.tags;
     return form[field] || epubValue(field);
   }
 
@@ -254,8 +268,17 @@
   /** Whether the field holds a value of its own: an empty field, or one
    *  that reads as the original, overrides nothing. */
   function overrides(field: string): boolean {
+    if (field === "tags") return ownTags() !== null;
     const value = normalized(field, form[field] ?? "");
     return value !== "" && value !== normalized(field, originalValue(field));
+  }
+
+  /** The tags to store: the owner's list, or null for automatic ones. */
+  function ownTags(): string[] | null {
+    if (tagsGivenBack) return null;
+    const value = normalized("tags", form.tags);
+    if (value === normalized("tags", tagsStart)) return book?.tags ?? null;
+    return value === "" ? [] : value.split(", ");
   }
 
   // Series and number go together: the book shows its own number only
@@ -274,7 +297,16 @@
   function versionsFor(field: string): FieldVersion[] {
     const list: FieldVersion[] = [];
     const epub = epubValue(field);
-    if (epub) {
+    if (field === "tags") {
+      list.push({
+        key: "automatic",
+        source: null,
+        label: m.metadata_tags_automatic(),
+        value: automaticTags,
+        display: automaticTags || m.metadata_tags_none(),
+        url: null,
+      });
+    } else if (epub) {
       list.push({
         key: "epub",
         source: null,
@@ -310,6 +342,7 @@
   // Typing is manual provenance; a field emptied, or typed back to the
   // original, drops back to the original and loses its provenance key.
   function markManual(field: string) {
+    if (field === "tags") tagsGivenBack = false;
     if (overrides(field)) {
       fieldSources[field] = "manual";
     } else {
@@ -326,8 +359,9 @@
   }
 
   function pickVersion(field: string, version: FieldVersion) {
+    if (field === "tags") tagsGivenBack = version.source === null;
     if (version.source === null) {
-      form[field] = originalValue(field);
+      form[field] = field === "tags" ? automaticTags : originalValue(field);
       delete fieldSources[field];
     } else {
       form[field] = version.value;
@@ -449,7 +483,7 @@
         published_date: text("published_date"),
         series: series ? form.series.trim() : null,
         series_index: series && index ? parseFloat(index) : null,
-        tags: list("tags"),
+        tags: ownTags(),
         field_sources: provenance,
       });
       book = updated;
@@ -638,10 +672,15 @@
             <Input
               id="edit-tags"
               bind:value={form.tags}
-              placeholder={epubValue("tags")}
+              placeholder={m.metadata_tags_none()}
               oninput={() => markManual("tags")}
             />
             {@render filledFrom("tags")}
+            {#if form.tags && !overrides("tags")}
+              <p class="text-xs text-muted-foreground">
+                {m.metadata_tags_automatic_hint()}
+              </p>
+            {/if}
             {@render calibreValue("tags")}
           </div>
         </div>

@@ -120,6 +120,8 @@ class PaginatedBooksWithInteraction(BaseModel):
 
 
 class BookMetadataUpdate(BaseModel):
+    # None puts the field back on the book's own value. For tags that is
+    # the automatic ones; an empty list is a book with no tags.
     title: str | None = None
     authors: list[str] | None = None
     publisher: str | None = None
@@ -160,6 +162,9 @@ class BookMetadataBulkUpdate(BaseModel):
     # Tags put on every book, and taken off: each book keeps the rest.
     tags_add: list[str] | None = None
     tags_remove: list[str] | None = None
+    # The language the tags are shown in: a book on automatic tags starts
+    # its own list from those, as they read on screen.
+    locale: Literal["en", "zh-Hant", "zh-Hans"] = "zh-Hant"
     authors: list[str] | None = None
     publisher: str | None = Field(default=None, max_length=255)
     series: str | None = Field(default=None, max_length=500)

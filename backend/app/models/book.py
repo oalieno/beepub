@@ -231,7 +231,9 @@ class Book(Base, TimestampMixin):
 
     @property
     def display_tags(self) -> list[str] | None:
-        return self.tags or self.epub_tags
+        """The owner's tags, else the file's. What the pages show for a
+        book with none of its own is ``book_tags``."""
+        return self.tags if self.tags is not None else self.epub_tags
 
 
 class ExternalMetadata(Base):

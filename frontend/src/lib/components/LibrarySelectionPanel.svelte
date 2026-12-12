@@ -17,6 +17,7 @@
   import { booksApi } from "#lib/api/books.ts";
   import { toastStore } from "#lib/stores/toast.ts";
   import { sanitizeDescription } from "#lib/sanitize.ts";
+  import { tagsToEdit } from "#lib/tags.ts";
   import {
     replaceTitles,
     seriesNumbers,
@@ -78,8 +79,7 @@
   let tagCounts = $derived.by(() => {
     const counts = new Map<string, number>();
     for (const b of books)
-      for (const t of b.display_tags ?? [])
-        counts.set(t, (counts.get(t) ?? 0) + 1);
+      for (const t of tagsToEdit(b)) counts.set(t, (counts.get(t) ?? 0) + 1);
     return counts;
   });
 
@@ -202,6 +202,7 @@
           body.series_indexes = indexes;
         }
       }
+      if (tagAdds.length || tagRemoves.length) body.locale = getLocale();
       if (tagAdds.length) body.tags_add = tagAdds;
       if (tagRemoves.length) body.tags_remove = tagRemoves;
       if (titlesToWrite.length)
@@ -310,12 +311,12 @@
           {book.publisher ?? book.epub_publisher}
         </dd>
       {/if}
-      {#if book.display_tags?.length}
+      {#if tagsToEdit(book).length}
         <dt class="text-xs text-muted-foreground leading-7">
           {m.selection_tags()}
         </dt>
         <dd class="min-w-0 text-foreground">
-          {book.display_tags.join("、")}
+          {tagsToEdit(book).join("、")}
         </dd>
       {/if}
       <dt class="text-xs text-muted-foreground leading-7">

@@ -37,6 +37,7 @@ from app.schemas.book import (
     MetadataSearchCandidate,
     MetadataSearchOut,
 )
+from app.schemas.tag import CuratedTagOut
 from app.services.access import (
     get_accessible_book,
     get_books,
@@ -45,11 +46,14 @@ from app.services.ingest import (
     require_upload_permission,
 )
 from app.services.metadata_fetch import cached_resolve
+from app.services.own_tags import apply_own_tags, tags_to_edit
 from app.services.series import series_key_of
 from app.services.settings import (
     get_all_settings,
     get_setting,
 )
+from app.services.tag_mapping import automatic_from_metadata
+from app.services.tags import TAG_LABELS, TAG_LABELS_HANS
 from app.tasks.auto_tag import auto_tag_book
 from app.tasks.metadata import fetch_book_metadata, fetch_metadata_source
 
@@ -281,9 +285,12 @@ async def update_book_metadata(
         await _series_neighbours(db, [book], {book.id}) if series_will_change else []
     )
 
+    own_tags = book.tags
     for field in body.model_fields_set:
         setattr(book, field, data[field])
     await db.flush()
+    if book.tags != own_tags:
+        await apply_own_tags(db, book)
 
     if series_will_change:
         from app.services.popularity import recompute_popularity
@@ -312,7 +319,7 @@ async def update_books_metadata(
     this writes BeePub's overrides only — a Calibre book's Calibre data is
     left as it is — and a value that reads as the book's own stores none."""
     ids = list(dict.fromkeys(body.book_ids))
-    fields = body.model_fields_set - {"book_ids"}
+    fields = body.model_fields_set - {"book_ids", "locale"}
     indexes = body.series_indexes or {}
     if indexes and "series" not in fields:
         raise HTTPException(
@@ -363,6 +370,7 @@ async def update_books_metadata(
         else []
     )
 
+    retagged: list[Book] = []
     for book in books:
         sources = dict(book.field_sources or {})
         written: dict[str, object] = {}
@@ -375,13 +383,14 @@ async def update_books_metadata(
             new_title = _blank_to_none(titles[book.id])
             written["title"] = None if new_title == book.epub_title else new_title
         if tags_add or tags_remove:
-            shown = book.display_tags or []
+            shown = tags_to_edit(book, body.locale)
             tags = [t for t in shown if t not in tags_remove]
             tags += [t for t in tags_add if t not in tags]
-            # Untouched tags are not rewritten: a book that follows its
-            # file's tags goes on following them.
+            # Untouched tags are not rewritten: a book on automatic tags,
+            # or its file's, stays on them.
             if tags != shown:
-                written["tags"] = None if tags == (book.epub_tags or []) else tags
+                written["tags"] = tags
+                retagged.append(book)
         if "authors" in fields:
             written["authors"] = (
                 None if authors == (book.epub_authors or None) else authors
@@ -414,6 +423,8 @@ async def update_books_metadata(
                 sources[field] = "manual"
         book.field_sources = sources or None
     await db.flush()
+    for book in retagged:
+        await apply_own_tags(db, book)
 
     if leaving:
         from app.services.popularity import recompute_popularity
@@ -451,6 +462,26 @@ async def retag_book(
     await get_accessible_book(book_id, current_user, db)
     auto_tag_book.delay(str(book_id))
     return {"status": "queued"}
+
+
+@router.get("/{book_id}/tags/automatic", response_model=list[CuratedTagOut])
+async def get_automatic_tags(
+    book_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """The tags a book edited by its owner would go back to. (Those the AI
+    job gives come later, when it next runs.)"""
+    await get_accessible_book(book_id, current_user, db)
+    return [
+        CuratedTagOut(
+            tag=slug,
+            label=TAG_LABELS[slug],
+            label_hans=TAG_LABELS_HANS[slug],
+            category=category,
+        )
+        for category, slug in await automatic_from_metadata(db, book_id)
+    ]
 
 
 @router.get("/{book_id}/external", response_model=list[ExternalMetadataOut])

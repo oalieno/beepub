@@ -2,7 +2,7 @@
   import { ChevronLeft, ChevronRight } from "@lucide/svelte";
   import * as m from "#lib/paraglide/messages.js";
   import { getLocale } from "#lib/paraglide/runtime.js";
-  import { localizedTagLabel } from "#lib/tags.ts";
+  import { shownTags } from "#lib/tags.ts";
   import type { BookOut, SeriesNeighborsOut } from "#lib/types.ts";
 
   let {
@@ -14,6 +14,8 @@
     seriesNeighbors: SeriesNeighborsOut | null;
     onfilter: (param: string, value: string) => void;
   } = $props();
+
+  const tags = $derived(shownTags(book));
 
   // EPUBs carry BCP-47 codes ("zh-TW") — show the human name instead.
   // Chinese is named by its script, not its region: zh-CN is 簡體中文,
@@ -326,27 +328,20 @@
         >
       </div>
     {/if}
-    {#if (book.book_tags ?? []).length > 0}
+    {#if tags.length > 0}
       <div>
         <span class="text-muted-foreground block text-xs mb-1"
           >{m.metadata_label_tags()}</span
         >
         <div class="flex flex-wrap gap-1.5">
-          {#each book.book_tags ?? [] as bookTag}
+          {#each tags as tag (tag.filter)}
             <button
-              class="text-xs px-2 py-0.5 rounded-full transition-colors hover:opacity-80 {categoryStyles[
-                bookTag.category
-              ] ?? 'bg-secondary text-foreground'}"
-              onclick={() => onfilter("tag", bookTag.tag)}
-              title="{bookTag.category} · {Math.round(
-                bookTag.confidence * 100,
-              )}%"
+              class="text-xs px-2 py-0.5 rounded-full transition-colors hover:opacity-80 {(tag.category &&
+                categoryStyles[tag.category]) ??
+                'bg-secondary text-foreground'}"
+              onclick={() => onfilter("tag", tag.filter)}
             >
-              {localizedTagLabel(
-                bookTag.tag,
-                bookTag.label,
-                bookTag.label_hans,
-              )}
+              {tag.text}
             </button>
           {/each}
         </div>

@@ -24,7 +24,7 @@ async def _run_auto_tag_book(book_id: str) -> None:
             result = await db.execute(
                 text(
                     "SELECT id, epub_title, epub_authors, epub_description, epub_language, "
-                    "title, authors, description "
+                    "title, authors, description, tags "
                     "FROM books WHERE id = :id"
                 ),
                 {"id": book_id},
@@ -32,6 +32,10 @@ async def _run_auto_tag_book(book_id: str) -> None:
             row = result.mappings().one_or_none()
             if not row:
                 logger.warning(f"Book {book_id} not found, skipping auto-tag")
+                return
+
+            if row["tags"] is not None:
+                logger.info(f"Book {book_id} has tags of its own, skipping auto-tag")
                 return
 
             display_title = row["title"] or row["epub_title"]

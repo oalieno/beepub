@@ -90,7 +90,7 @@ async def get_similar_books(
             SELECT b.id AS book_id, 3 AS score
             FROM books b, target t
             WHERE b.id != :book_id
-              AND (b.tags && t.t_tags OR b.epub_tags && t.t_tags)
+              AND (b.tags && t.t_tags OR b.tags IS NULL AND b.epub_tags && t.t_tags)
         ),
         -- Tag overlap with IDF weighting + category multipliers
         -- Rare tags (hard sci-fi) score much higher than common tags (literary fiction)

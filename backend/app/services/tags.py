@@ -233,11 +233,11 @@ CURATED_TAGS: dict[str, list[str]] = {
 }
 
 # Flat lookups
-_TAG_TO_CATEGORY: dict[str, str] = {}
+TAG_TO_CATEGORY: dict[str, str] = {}
 TAG_LABELS: dict[str, str] = {}
 for _cat, _tag_map in CURATED_TAGS_WITH_LABELS.items():
     for _slug, _label in _tag_map.items():
-        _TAG_TO_CATEGORY[_slug] = _cat
+        TAG_TO_CATEGORY[_slug] = _cat
         TAG_LABELS[_slug] = _label
 
 # The labels are written in Traditional Chinese; the Simplified UI gets
@@ -343,7 +343,7 @@ def _parse_tags_response(text: str) -> list[dict]:
         if not isinstance(item, dict):
             continue
         tag = item.get("tag", "").strip().lower()
-        if tag not in _TAG_TO_CATEGORY:
+        if tag not in TAG_TO_CATEGORY:
             logger.debug(f"Skipping unknown tag: {tag}")
             continue
         if tag in seen_tags:
@@ -361,7 +361,7 @@ def _parse_tags_response(text: str) -> list[dict]:
         valid_tags.append(
             {
                 "tag": tag,
-                "category": _TAG_TO_CATEGORY[tag],
+                "category": TAG_TO_CATEGORY[tag],
                 "confidence": confidence,
             }
         )
@@ -412,9 +412,16 @@ async def save_ai_tags(
     """Delete existing AI tags for book and insert new ones.
 
     Uses raw SQL with ON CONFLICT to skip tags that already exist
-    from other sources (epub, external, manual).
+    from other sources (epub, external, manual). A book whose owner wrote
+    its tags while the model was thinking keeps theirs.
     """
     from sqlalchemy import text
+
+    own = await db.scalar(
+        text("SELECT tags FROM books WHERE id = :book_id"), {"book_id": str(book_id)}
+    )
+    if own is not None:
+        return 0
 
     await db.execute(
         delete(BookTag).where(

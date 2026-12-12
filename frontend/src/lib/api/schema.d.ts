@@ -1622,6 +1622,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/books/{book_id}/tags/automatic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Automatic Tags
+         * @description The tags a book edited by its owner would go back to. (Those the AI
+         *     job gives come later, when it next runs.)
+         */
+        get: operations["get_automatic_tags_api_books__book_id__tags_automatic_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/books/{book_id}/zh-conversion": {
         parameters: {
             query?: never;
@@ -2734,6 +2755,12 @@ export interface components {
             authors?: string[] | null;
             /** Book Ids */
             book_ids: string[];
+            /**
+             * Locale
+             * @default zh-Hant
+             * @enum {string}
+             */
+            locale: "en" | "zh-Hant" | "zh-Hans";
             /** Publisher */
             publisher?: string | null;
             /** Series */
@@ -3363,6 +3390,17 @@ export interface components {
         CompanionRenameRequest: {
             /** Title */
             title: string;
+        };
+        /** CuratedTagOut */
+        CuratedTagOut: {
+            /** Category */
+            category: string;
+            /** Label */
+            label: string;
+            /** Label Hans */
+            label_hans: string;
+            /** Tag */
+            tag: string;
         };
         /** DigestLookupRequest */
         DigestLookupRequest: {
@@ -8065,6 +8103,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BookSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_automatic_tags_api_books__book_id__tags_automatic_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: {
+                token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuratedTagOut"][];
                 };
             };
             /** @description Validation Error */

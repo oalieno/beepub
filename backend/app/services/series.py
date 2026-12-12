@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User, UserRole
@@ -308,7 +308,8 @@ async def list_grouped_books(
     if tag:
         params["tag"] = tag
         filters.append(
-            "(:tag = ANY(b.tags) OR :tag = ANY(b.epub_tags)"
+            # The file's tags count until the owner writes their own.
+            "(:tag = ANY(b.tags) OR b.tags IS NULL AND :tag = ANY(b.epub_tags)"
             " OR b.id IN (SELECT book_id FROM book_tags WHERE tag = :tag))"
         )
     where = ("WHERE " + " AND ".join(filters)) if filters else ""
@@ -458,7 +459,7 @@ async def _search_matches(
         scope = scope.where(
             or_(
                 Book.tags.any(tag),
-                Book.epub_tags.any(tag),
+                and_(Book.tags.is_(None), Book.epub_tags.any(tag)),
                 Book.id.in_(select(BookTag.book_id).where(BookTag.tag == tag)),
             )
         )

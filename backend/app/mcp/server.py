@@ -112,7 +112,7 @@ def _card(book: Book, interaction: UserBookInteraction | None) -> dict[str, Any]
         "authors": book.authors or book.epub_authors or [],
         "series": book.series or book.epub_series,
         "series_index": book.series_index or book.epub_series_index,
-        "tags": (book.tags or book.epub_tags or [])[:12],
+        "tags": (book.display_tags or [])[:12],
         "language": book.epub_language,
         "format": book.format,
         "progress": _progress(interaction),

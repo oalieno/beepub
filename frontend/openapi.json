@@ -423,6 +423,16 @@
             "title": "Book Ids",
             "type": "array"
           },
+          "locale": {
+            "default": "zh-Hant",
+            "enum": [
+              "en",
+              "zh-Hant",
+              "zh-Hans"
+            ],
+            "title": "Locale",
+            "type": "string"
+          },
           "publisher": {
             "anyOf": [
               {
@@ -2552,6 +2562,34 @@
           "title"
         ],
         "title": "CompanionRenameRequest",
+        "type": "object"
+      },
+      "CuratedTagOut": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "label_hans": {
+            "title": "Label Hans",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "label",
+          "label_hans",
+          "category"
+        ],
+        "title": "CuratedTagOut",
         "type": "object"
       },
       "DigestLookupRequest": {
@@ -13068,6 +13106,70 @@
         "summary": "Sync Reading State",
         "tags": [
           "device-sync"
+        ]
+      }
+    },
+    "/api/books/{book_id}/tags/automatic": {
+      "get": {
+        "description": "The tags a book edited by its owner would go back to. (Those the AI\njob gives come later, when it next runs.)",
+        "operationId": "get_automatic_tags_api_books__book_id__tags_automatic_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Book Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CuratedTagOut"
+                  },
+                  "title": "Response Get Automatic Tags Api Books  Book Id  Tags Automatic Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Automatic Tags",
+        "tags": [
+          "books"
         ]
       }
     },

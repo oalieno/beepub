@@ -356,7 +356,7 @@ def _normalize(tag: str) -> str:
     return tag
 
 
-def _split_raw_tags(raw_tags: list[str]) -> list[str]:
+def split_raw_tags(raw_tags: list[str]) -> list[str]:
     """Split compound tags (e.g. Readmoo's '推理\\\\犯罪小說') into individual tags."""
     result: list[str] = []
     for tag in raw_tags:
@@ -378,9 +378,7 @@ MAX_PER_CATEGORY: dict[str, int] = {
 }
 
 
-def map_raw_tags(
-    raw_tags: list[str],
-) -> list[tuple[str, str]]:
+def map_raw_tags(raw_tags: list[str], *, capped: bool = True) -> list[tuple[str, str]]:
     """Map a list of raw tag strings to (category, curated_slug) pairs.
 
     Returns only matched tags, capped per category to avoid noise.
@@ -401,7 +399,7 @@ def map_raw_tags(
 
         category = match[0]
         count = category_counts.get(category, 0)
-        if count >= MAX_PER_CATEGORY.get(category, 3):
+        if capped and count >= MAX_PER_CATEGORY.get(category, 3):
             continue
 
         results.append(match)
@@ -411,17 +409,11 @@ def map_raw_tags(
     return results
 
 
-async def generate_tags_from_metadata(
-    db: AsyncSession,
-    book_id: uuid.UUID,
-) -> int:
-    """Generate curated tags for a book from its external metadata + epub tags.
-
-    Deterministic: no LLM calls. Uses synonym mapping only. Raw tags
-    come straight from each source's stored BookRecord (plugins put
-    their raw tag strings in record["tags"]; migration 054 converted
-    legacy rows) — no per-source extraction knowledge lives here.
-    """
+async def automatic_from_metadata(
+    db: AsyncSession, book_id: uuid.UUID
+) -> list[tuple[str, str]]:
+    """The curated tags, as (category, slug), that the stored records and
+    the file's own tags amount to. Writes nothing."""
     # Collect raw tags from the stored per-source records
     result = await db.execute(
         text(
@@ -444,10 +436,32 @@ async def generate_tags_from_metadata(
         raw_tags.extend(row[0])
 
     # Map through the curated vocabulary
-    mapped = map_raw_tags(_split_raw_tags(raw_tags))
+    return map_raw_tags(split_raw_tags(raw_tags))
+
+
+async def generate_tags_from_metadata(
+    db: AsyncSession,
+    book_id: uuid.UUID,
+) -> int:
+    """Generate curated tags for a book from its external metadata + epub tags.
+
+    Deterministic: no LLM calls. Uses synonym mapping only. Raw tags
+    come straight from each source's stored BookRecord (plugins put
+    their raw tag strings in record["tags"]; migration 054 converted
+    legacy rows) — no per-source extraction knowledge lives here.
+
+    A book with tags of its own is left alone (see services/own_tags.py).
+    """
+    own = await db.scalar(
+        text("SELECT tags FROM books WHERE id = :book_id"), {"book_id": str(book_id)}
+    )
+    if own is not None:
+        return 0
+
+    mapped = await automatic_from_metadata(db, book_id)
 
     if not mapped:
-        return []
+        return 0
 
     # Delete existing external tags for this book, then insert with ON CONFLICT
     await db.execute(
