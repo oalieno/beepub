@@ -33,21 +33,10 @@
   // The "all" pseudo-library spans every accessible library.
   const ALL = "all";
 
-  function emptyState(): BookBrowserState {
-    return {
-      books: [],
-      feedItems: [],
-      totalBooks: 0,
-      searchQuery: "",
-      filterAuthor: "",
-      filterTag: "",
-      filterSeries: "",
-      sortValue: "added_at:desc",
-      collapse: false,
-    };
-  }
-
   let id = $derived(page.params.id as string);
+  // The address as it stands: a search typed here is written to it without
+  // navigating, and `page.url` stays what the page was opened with.
+  let query = $derived((page.shallow?.url ?? page.url).searchParams);
   // null while loading a concrete library, and always null for "all".
   let library = $state<LibraryOut | null>(null);
   let loading = $state(true);
@@ -78,8 +67,8 @@
       }
     })();
   let restoreData = $state<BookBrowserState | null>(null);
-  let restoredFromSnapshot = $state(false);
-  let pendingScrollY = $state(0);
+  // A snapshot was put back for the visit under way.
+  let restored = false;
 
   let fileInput: HTMLInputElement;
   let showUploadModal = $state(false);
@@ -87,25 +76,39 @@
   let dragOver = $state(false);
 
   interface PageSnapshot {
-    browserState: BookBrowserState;
+    // None when the page was left before its list was up.
+    browserState: BookBrowserState | null;
     library: LibraryOut | null;
     scrollY: number;
   }
 
   export const snapshot: Snapshot<PageSnapshot> = {
     capture: () => ({
-      browserState: bookBrowser?.getState() ?? emptyState(),
+      browserState: bookBrowser?.isLoaded() ? bookBrowser.getState() : null,
       library,
       scrollY: window.scrollY,
     }),
     restore: (data) => {
-      library = data.library;
-      restoreData = data.browserState;
-      pendingScrollY = data.scrollY;
-      restoredFromSnapshot = true;
-      loading = false;
+      if (data.browserState) void putBack(data, data.browserState);
     },
   };
+
+  async function putBack(data: PageSnapshot, state: BookBrowserState) {
+    restored = true;
+    library = data.library;
+    setActiveLibrary(id);
+    restoreData = state;
+    // The browser reads the state only when it is created; one may be up
+    // already (Back within the same library).
+    reloadNonce += 1;
+    loading = false;
+    await tick();
+    await tick();
+    window.scrollTo(0, data.scrollY);
+    // Only now may the list's edges load on scroll.
+    bookBrowser?.scrollRestored();
+    restoreData = null;
+  }
 
   // Also runs on same-route navigation (library A -> library B), which does
   // NOT remount this component — every bit of per-library state resets here.
@@ -114,26 +117,24 @@
 
     // The same library, reached again without leaving it (the global
     // search's Enter sends its query here; Back returns from that): the
-    // browser reads its query — or the state to restore — only when it
-    // is created, so it is created again.
+    // browser reads its query only when it is created, so it is created
+    // again.
     const sameLibrary =
       !!bookBrowser &&
       nav.from?.route.id === nav.to?.route.id &&
       nav.from?.params?.id === nav.to?.params?.id;
-    if (restoredFromSnapshot) {
-      restoredFromSnapshot = false;
-      if (sameLibrary) reloadNonce += 1;
-      await tick();
-      await tick();
-      window.scrollTo(0, pendingScrollY);
-      // Only now may the list's edges load on scroll.
-      bookBrowser?.scrollRestored();
-      restoreData = null;
+    // On Back and on a reload the snapshot is handed over just after this
+    // runs (in the app, a reload does it just before). Starting here at
+    // once would put up a list that never sees it.
+    if (nav.type === "popstate" || nav.type === "enter")
+      await new Promise((resolve) => setTimeout(resolve));
+    if (restored) {
+      restored = false;
       return;
     }
     restoreData = null;
     const asked = (nav.to?.url.searchParams.get("search") ?? "").trim();
-    if (sameLibrary && asked !== bookBrowser!.getState().searchQuery.trim())
+    if (sameLibrary && asked !== bookBrowser?.getState().searchQuery.trim())
       reloadNonce += 1;
     library = null;
     if (id === ALL) {
@@ -357,13 +358,13 @@
           {fetchGrouped}
           collapsible
           {restoreData}
-          initialSearch={(page.url.searchParams.get("search") ?? "").trim()}
-          initialTag={(page.url.searchParams.get("tag") ?? "").trim()}
-          initialAuthor={(page.url.searchParams.get("author") ?? "").trim()}
-          initialSeries={(page.url.searchParams.get("series") ?? "").trim()}
-          initialFormat={(page.url.searchParams.get("format") ?? "").trim()}
-          initialSort={page.url.searchParams.get("sort") || "added_at:desc"}
-          initialCollapse={page.url.searchParams.get("collapse") === "1"}
+          initialSearch={(query.get("search") ?? "").trim()}
+          initialTag={(query.get("tag") ?? "").trim()}
+          initialAuthor={(query.get("author") ?? "").trim()}
+          initialSeries={(query.get("series") ?? "").trim()}
+          initialFormat={(query.get("format") ?? "").trim()}
+          initialSort={query.get("sort") || "added_at:desc"}
+          initialCollapse={query.get("collapse") === "1"}
           emptyMessage={m.browser_library_empty()}
           searchPlaceholder={library
             ? m.browser_search_in_library({ name: library.name })

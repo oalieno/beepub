@@ -26,7 +26,7 @@
   import LibrarySelectionPanel from "#lib/components/LibrarySelectionPanel.svelte";
   import BookActions from "#lib/components/book-actions/BookActions.svelte";
   import { BookTableSkeleton } from "#lib/components/skeletons/index.ts";
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { localizedTagLabel } from "#lib/tags.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { editedBooks, withEdit } from "#lib/stores/editedBooks.ts";
@@ -862,6 +862,18 @@
       filterSeriesInput = "";
     }
     handleImmediateChange();
+  }
+
+  // Gone from the page: nothing still on its way may report to it — that
+  // would write this list's search into another page's address.
+  onDestroy(() => {
+    clearTimeout(searchTimer);
+    loadGen += 1;
+  });
+
+  /** Whether the list shows what was asked for (not still loading it). */
+  export function isLoaded(): boolean {
+    return !loading;
   }
 
   // Expose state for parent snapshot/URL sync
