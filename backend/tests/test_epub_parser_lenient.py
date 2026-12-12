@@ -57,7 +57,7 @@ def jpeg() -> bytes:
     return out.getvalue()
 
 
-def make_book(path):
+def make_book(path, opf=OPF):
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr("mimetype", "application/epub+zip", zipfile.ZIP_STORED)
         zf.writestr(
@@ -67,7 +67,7 @@ def make_book(path):
             '<rootfile full-path="OEBPS/content.opf" '
             'media-type="application/oebps-package+xml"/></rootfiles></container>',
         )
-        zf.writestr("OEBPS/content.opf", OPF)
+        zf.writestr("OEBPS/content.opf", opf)
         zf.writestr("OEBPS/nav.xhtml", NAV)
         # The OPF says style/, text/ and cover.jpg; the zip has Style/,
         # Text/ and the cover only as cover.jpeg (listed too, under another
@@ -105,3 +105,15 @@ def test_content_endpoint_finds_a_file_named_in_another_case(tmp_path):
     book = make_book(tmp_path / "book.epub")
     assert b"rgb(1, 2, 3)" in _read_epub_entry(str(book), "OEBPS/style/main.css")
     assert b"rgb(1, 2, 3)" in _read_epub_entry(str(book), "OEBPS/Style/main.css")
+
+
+def test_calibres_placeholder_date_is_no_date(tmp_path):
+    placeholder = "<dc:date>0101-01-01T00:00:00+00:00</dc:date>"
+    for dates, expected in (
+        (placeholder, None),
+        (placeholder + "<dc:date>2026-07-01</dc:date>", "2026-07-01"),
+        ("<dc:date>2026-07</dc:date>", "2026-07"),
+    ):
+        path = tmp_path / "book.epub"
+        make_book(path, OPF.replace("</metadata>", f"{dates}</metadata>"))
+        assert parse_epub_metadata(str(path))["epub_published_date"] == expected

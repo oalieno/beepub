@@ -108,9 +108,11 @@ def parse_epub_metadata(file_path: str) -> dict[str, Any]:
         if description:
             result["epub_description"] = description[0][0]
 
-        date = book.get_metadata("DC", "date")
-        if date:
-            result["epub_published_date"] = date[0][0]
+        # Calibre writes a book without a date as 0101-01-01.
+        for value, _ in book.get_metadata("DC", "date") or []:
+            if value and not value.startswith("0101-01-01"):
+                result["epub_published_date"] = value
+                break
 
         identifiers = book.get_metadata("DC", "identifier")
         for ident in identifiers:
