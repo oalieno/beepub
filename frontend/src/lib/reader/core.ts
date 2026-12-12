@@ -34,6 +34,7 @@ import {
   unwrapBoundaries,
   wholeText,
 } from "./tcy";
+import { openBoxes } from "./unbox";
 
 export type OverlayerInstance = InstanceType<typeof Overlayer>;
 
@@ -1976,6 +1977,7 @@ export class ReaderCore {
     const rtl = doc.body.dir === "rtl" || style?.direction === "rtl";
     if (this.forcedWritingMode() === "vertical") this.#combineNumbers(doc);
     if (vertical) markPlates(doc);
+    openBoxes(doc);
     return { vertical, rtl };
   }
 
