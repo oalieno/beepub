@@ -5,8 +5,7 @@
 <h1 align="center">BeePub</h1>
 
 <p align="center">
-  A self-hosted ebook library and reader, with vertical and horizontal Chinese
-  text.
+  A self-hosted ebook library and reader
 </p>
 
 <p align="center">

@@ -1,0 +1,88 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+import Menu from "./Menu.astro";
+
+// Starlight's own ThemeProvider reads the same "starlight-theme" before
+// the page is painted. <html data-theme-choice> is what was chosen;
+// data-theme is what that comes to.
+const choices = [
+  { value: "auto", icon: "laptop", label: Astro.locals.t("themeSelect.auto") },
+  { value: "light", icon: "sun", label: Astro.locals.t("themeSelect.light") },
+  { value: "dark", icon: "moon", label: Astro.locals.t("themeSelect.dark") },
+] as const;
+---
+
+<script is:inline>
+  (() => {
+    let kept = null;
+    try {
+      kept = localStorage.getItem("starlight-theme");
+    } catch {}
+    document.documentElement.dataset.themeChoice = kept || "auto";
+  })();
+</script>
+
+<theme-menu>
+  <Menu label={Astro.locals.t("themeSelect.accessibleLabel")}>
+    <Fragment slot="icon">
+      {
+        choices.map((c) => (
+          <span class="shown" data-for={c.value}>
+            <Icon name={c.icon} />
+          </span>
+        ))
+      }
+    </Fragment>
+    {
+      choices.map((c) => (
+        <button type="button" data-choice={c.value}>
+          <Icon name={c.icon} />
+          {c.label}
+        </button>
+      ))
+    }
+  </Menu>
+</theme-menu>
+
+<script>
+  const KEY = "starlight-theme";
+  const root = document.documentElement;
+  const system = matchMedia("(prefers-color-scheme: light)");
+
+  function show() {
+    const choice = root.dataset.themeChoice ?? "auto";
+    root.dataset.theme =
+      choice === "auto" ? (system.matches ? "light" : "dark") : choice;
+    for (const b of document.querySelectorAll<HTMLElement>("[data-choice]")) {
+      if (b.dataset.choice === choice) b.setAttribute("aria-current", "true");
+      else b.removeAttribute("aria-current");
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = (e.target as Element).closest<HTMLElement>("[data-choice]");
+    if (!b) return;
+    const choice = b.dataset.choice!;
+    root.dataset.themeChoice = choice;
+    try {
+      localStorage.setItem(KEY, choice === "auto" ? "" : choice);
+    } catch {
+      // Not kept: the choice holds for this page.
+    }
+    show();
+  });
+  system.addEventListener("change", show);
+  show();
+</script>
+
+<style>
+  .shown {
+    display: none;
+  }
+
+  :global([data-theme-choice="auto"]) [data-for="auto"],
+  :global([data-theme-choice="light"]) [data-for="light"],
+  :global([data-theme-choice="dark"]) [data-for="dark"] {
+    display: flex;
+  }
+</style>

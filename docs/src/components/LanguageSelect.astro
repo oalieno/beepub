@@ -1,0 +1,36 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+import Menu from "./Menu.astro";
+
+// This page in each language. Every page exists in both; the page for a
+// wrong address sends to the front page.
+const { locale, entry } = Astro.locals.starlightRoute;
+const path = entry.id.endsWith("404")
+  ? "/"
+  : Astro.url.pathname.replace(/^\/zh-tw(?=\/|$)/, "") || "/";
+const languages = [
+  { locale: undefined, lang: "en", label: "English", href: path },
+  {
+    locale: "zh-tw",
+    lang: "zh-TW",
+    label: "繁體中文",
+    href: `/zh-tw${path}`,
+  },
+];
+---
+
+<Menu label={Astro.locals.t("languageSelect.accessibleLabel")}>
+  <Icon slot="icon" name="translate" />
+  {
+    languages.map((l) => (
+      <a
+        href={l.href}
+        lang={l.lang}
+        hreflang={l.lang}
+        aria-current={l.locale === locale ? "true" : undefined}
+      >
+        {l.label}
+      </a>
+    ))
+  }
+</Menu>

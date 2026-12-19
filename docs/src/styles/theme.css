@@ -1,0 +1,322 @@
+/* The look of the app (frontend/src/app.css) on Starlight's parts:
+   Inter and Noto Sans TC for everything, Playfair for the name alone, the app's button
+   sizes and corners. Starlight keeps its own rules in layers, so these
+   win without fighting them. */
+
+@font-face {
+  font-family: "Inter Variable";
+  src: url("../assets/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+2000-200B, U+2010-2015, U+2018-201D, U+2022, U+2044, U+2074, U+20AC,
+    U+2122, U+2190-2193, U+2212;
+}
+
+@font-face {
+  font-family: "Playfair Display Variable";
+  src: url("../assets/fonts/playfair-display-latin-wght-normal.woff2")
+    format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+:root {
+  --sl-font:
+    "Inter Variable", "Noto Sans TC Variable", "PingFang TC",
+    "Microsoft JhengHei";
+
+  --sl-color-accent-low: #3a2d18;
+  --sl-color-accent: #d3a35e;
+  --sl-color-accent-high: #dfb677;
+  --sl-color-white: #f3ede4;
+  --sl-color-gray-1: #ece5da;
+  --sl-color-gray-2: #cfc6b9;
+  --sl-color-gray-3: #a0958a;
+  --sl-color-gray-4: #5c5344;
+  --sl-color-gray-5: #352e26;
+  --sl-color-gray-6: #241f19;
+  --sl-color-black: #171310;
+  --sl-color-bg-nav: var(--sl-color-bg);
+  --sl-color-bg-sidebar: var(--sl-color-bg);
+  --sl-color-hairline: transparent;
+  --sl-color-hairline-shade: var(--sl-color-gray-5);
+  --sl-color-hairline-light: var(--sl-color-gray-5);
+  --code-bg: #1e1914;
+
+  --sl-nav-height: 3.5rem;
+  --sl-sidebar-width: 16.5rem;
+  --sl-content-width: 46rem;
+  --sl-text-code: 0.9375rem;
+  --sl-text-h1: 2.125rem;
+  --sl-text-h2: 1.5625rem;
+  --sl-text-h3: 1.25rem;
+  --sl-text-h4: 1.125rem;
+  --sl-line-height: 1.7;
+}
+
+:root[data-theme="light"] {
+  --sl-color-accent-low: #f3e7d3;
+  --sl-color-accent: #8a5d1c;
+  --sl-color-accent-high: #5d3d0f;
+  --sl-color-white: #1a1510;
+  --sl-color-gray-1: #2c2620;
+  --sl-color-gray-2: #453d33;
+  --sl-color-gray-3: #756a5a;
+  --sl-color-gray-4: #9a8f7e;
+  --sl-color-gray-5: #e2d9cb;
+  --sl-color-gray-6: #f0ebe3;
+  --sl-color-gray-7: #f5f0e8;
+  --sl-color-black: #fdfcfa;
+  --sl-color-bg-nav: var(--sl-color-bg);
+  --sl-color-hairline: transparent;
+  --sl-color-hairline-shade: var(--sl-color-gray-5);
+  --code-bg: #ffffff;
+}
+
+:lang(zh) {
+  --sl-line-height: 1.8;
+}
+
+/* Header */
+.site-title {
+  gap: 0.5rem;
+  font-family: "Playfair Display Variable", Georgia, serif;
+  font-size: 1.3125rem;
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+
+.site-title img {
+  height: 1.75rem;
+}
+
+.icons > a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: 0;
+  padding: 0;
+  border-radius: 0.5rem;
+  font-size: 1.0625rem;
+  color: var(--sl-color-gray-2);
+}
+
+.icons > a:hover {
+  background: var(--sl-color-gray-6);
+}
+
+/* The same tools at the foot of the phone menu */
+.mobile-preferences {
+  column-gap: 0.25rem;
+}
+
+.mobile-preferences .social-icons a {
+  color: var(--sl-color-gray-2);
+}
+
+@media (min-width: 50rem) {
+  site-search button[data-open-modal] {
+    width: 13rem;
+    height: 2.25rem;
+    font-size: 0.9375rem;
+    color: var(--sl-color-gray-3);
+  }
+}
+
+/* Sidebar: quiet links, the current page on the app's soft ground */
+.sidebar-content {
+  padding-top: 1.5rem;
+}
+
+.sidebar-content .top-level > li + li {
+  margin-top: 1.5rem;
+}
+
+.sidebar-content summary {
+  pointer-events: none;
+}
+
+.sidebar-content summary .caret {
+  display: none;
+}
+
+.sidebar-content .large {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--sl-color-gray-3);
+}
+
+.sidebar-content ul ul {
+  display: grid;
+  gap: 0.125rem;
+  margin-top: 0.375rem;
+}
+
+.sidebar-content ul ul li {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* As in the app's sidebar: passing over a link is half of being on it. */
+.sidebar-content a {
+  padding: 0.4375rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 1.0625rem;
+  color: var(--sl-color-gray-3);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.sidebar-content summary {
+  padding-inline: 0.75rem;
+}
+
+@media (hover: hover) {
+  .sidebar-content a:hover {
+    background: color-mix(in srgb, var(--sl-color-gray-6) 50%, transparent);
+    color: var(--sl-color-white);
+  }
+}
+
+.sidebar-content a:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: -2px;
+}
+
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:is(:hover, :focus) {
+  background: var(--sl-color-gray-6);
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+
+/* The menu button on a phone */
+.sl-menu-button,
+.sl-menu-button:has(~ :popover-open) {
+  border-radius: 0.5rem;
+  background: none;
+  box-shadow: none;
+  color: var(--sl-color-gray-2);
+}
+
+/* On this page */
+.right-sidebar-panel {
+  padding-top: 1.5rem;
+}
+
+.right-sidebar-panel h2 {
+  font-size: 0.9375rem;
+  color: var(--sl-color-gray-3);
+}
+
+.right-sidebar-panel a {
+  font-size: 0.9375rem;
+}
+
+/* Text */
+.sl-markdown-content {
+  font-size: 1.125rem;
+}
+
+.content-panel {
+  padding-block: 0 1.5rem;
+}
+
+.content-panel:first-of-type {
+  padding-block: 2rem 0.25rem;
+}
+
+.content-panel h1,
+.sl-markdown-content :is(h2, h3) {
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.sl-markdown-content .sl-heading-wrapper.level-h2:not(:first-child) {
+  margin-top: 3rem;
+}
+
+.sl-markdown-content .sl-heading-wrapper.level-h3:not(:first-child) {
+  margin-top: 2.25rem;
+}
+
+.sl-markdown-content > .sl-heading-wrapper:first-child {
+  margin-top: 1.5rem;
+}
+
+/* A heading belongs to what follows it. */
+.sl-markdown-content .sl-heading-wrapper + * {
+  margin-top: 0.625rem;
+}
+
+.sl-markdown-content .sl-heading-wrapper + .sl-heading-wrapper {
+  margin-top: 1.25rem;
+}
+
+/* Lists: one line after another, whatever an item holds */
+.sl-markdown-content :is(ul, ol) {
+  padding-inline-start: 1.375rem;
+}
+
+.sl-markdown-content li + li {
+  margin-top: 0.375rem;
+}
+
+.sl-markdown-content li > :last-child {
+  margin-bottom: 0 !important;
+}
+
+.sl-markdown-content li::marker {
+  color: var(--sl-color-gray-4);
+}
+
+.sl-markdown-content p + :is(ul, ol) {
+  margin-top: 0.5rem;
+}
+
+.sl-markdown-content .expressive-code {
+  margin-block: 1.25rem;
+}
+
+.sl-markdown-content a:not(.not-content *) {
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+.sl-markdown-content a:not(.not-content *):hover {
+  text-decoration-color: currentColor;
+}
+
+.sl-markdown-content code:not(:where(pre *)) {
+  border-radius: 0.3rem;
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+.sl-markdown-content table {
+  font-size: 1.0625rem;
+}
+
+/* Foot of a page */
+.pagination-links a {
+  padding: 0.75rem 1rem;
+  box-shadow: none;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.pagination-links .link-title {
+  font-size: 1.0625rem;
+  font-weight: 500;
+}
+
+/* The home page: no line under the header */
+[data-has-hero] header.header {
+  border-bottom-color: transparent;
+}

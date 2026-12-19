@@ -1,0 +1,9 @@
+// How Cloudflare serves the site: the built pages as they are, no code.
+{
+  "name": "beepub-docs",
+  "compatibility_date": "2026-12-19",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+  },
+}

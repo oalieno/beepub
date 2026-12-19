@@ -5,7 +5,7 @@
 <h1 align="center">BeePub</h1>
 
 <p align="center">
-  自架的電子書庫與閱讀器，支援中文直排與橫排。
+  電子書管理與閱讀平台，可架設在自己的伺服器或 NAS 上
 </p>
 
 <p align="center">
@@ -71,7 +71,7 @@ BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏�
 
 ## 線上試用
 
-**[demo.beepub.app](https://demo.beepub.app)**：在登入頁一鍵登入（`demo` / `demodemo`）。示範書庫收錄約四十本中英文公版書，部分為直排。每
+**[demo.beepub.app](https://demo.beepub.app)**：在登入頁一鍵登入（`demo` / `demodemo`）。書庫收錄約四十本中英文公版書，部分為直排。每
 6 小時重置一次。
 
 ## 截圖
@@ -302,5 +302,5 @@ BeePub 採用 GNU Affero General Public License v3.0 或更新版本授權，見
 
 後端內含衍生自 EbookLib 的程式碼，以 AGPLv3 或更新版本授權。前端內含 foliate-js，以 MIT 授權（`frontend/src/lib/reader/vendor/foliate/LICENSE`）。
 
-示範站和截圖裡的書都是公版書：英文書來自 [Standard Ebooks](https://standardebooks.org)，中文書來自
+Demo 網站和截圖裡的書都是公版書：英文書來自 [Standard Ebooks](https://standardebooks.org)，中文書來自
 [Project Gutenberg](https://www.gutenberg.org) 和好讀。

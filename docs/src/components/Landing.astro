@@ -1,0 +1,351 @@
+---
+// The home page, in place of Starlight's hero. The Chinese is written as
+// Chinese, not translated from the English.
+import { Code } from "@astrojs/starlight/components";
+import StarlightHero from "@astrojs/starlight/components/Hero.astro";
+import { Image } from "astro:assets";
+import libraryEn from "../assets/home/library.webp";
+import libraryZh from "../assets/home/library.zh-TW.webp";
+import { icons } from "./icons";
+
+const { entry, locale } = Astro.locals.starlightRoute;
+const notFound = entry.id.endsWith("404");
+const zh = locale === "zh-tw";
+const base = zh ? "/zh-tw" : "";
+const { title, tagline } = entry.data.hero ?? {};
+
+const t = zh
+  ? {
+      install: "安裝",
+      demo: "線上試用",
+      shot: "以封面瀏覽的書庫",
+      features: [
+        {
+          icon: "convert",
+          title: "自動轉檔",
+          text: "EPUB、MOBI、AZW3、TXT、CBZ 上傳後會自動轉成 EPUB，原始檔案仍會保留。",
+        },
+        {
+          icon: "library",
+          title: "大型書庫",
+          text: "以超過 50,000 本書實測，多數搜尋在 50 毫秒內完成。",
+        },
+        {
+          icon: "device",
+          title: "電子閱讀器與 Calibre",
+          text: "可透過 OPDS 下載書籍、與 KOReader 同步進度，也能直接讀取現有的 Calibre 書庫。",
+        },
+        {
+          icon: "note",
+          title: "劃線與筆記",
+          text: "所有劃線與筆記依書籍整理，點選即可回到原文。",
+        },
+        {
+          icon: "chinese",
+          title: "中文書",
+          text: "搜尋不分繁簡，簡體書可轉成繁體，也支援直排。書籍資料可從博客來、Readmoo 等網站取得。",
+        },
+        {
+          icon: "ai",
+          title: "AI（選用）",
+          text: "可透過 MCP 連接 Claude 等 AI 助理，也有伴讀、章節摘要與語意搜尋。",
+        },
+      ],
+      start: "以 Docker 安裝",
+      more: "詳細步驟請見",
+      guide: "安裝說明",
+      foot: [
+        ["支援", "/zh-tw/support/"],
+        ["隱私權政策", "/zh-tw/privacy/"],
+        ["版本紀錄", "https://github.com/oalieno/beepub/releases"],
+      ],
+    }
+  : {
+      install: "Install",
+      demo: "Try the demo",
+      shot: "A library browsed by its covers",
+      features: [
+        {
+          icon: "convert",
+          title: "Automatic conversion",
+          text: "Upload EPUB, MOBI, AZW3, TXT or CBZ. Everything becomes EPUB, and the original file is kept.",
+        },
+        {
+          icon: "library",
+          title: "Large libraries",
+          text: "Tested with over 50,000 books. Most searches finish within 50 ms.",
+        },
+        {
+          icon: "device",
+          title: "E-readers and Calibre",
+          text: "Download books over OPDS, sync progress with KOReader, and link the Calibre library you already have.",
+        },
+        {
+          icon: "note",
+          title: "Highlights and notes",
+          text: "All of them in one place, sorted by book. Click one to go back to its page.",
+        },
+        {
+          icon: "chinese",
+          title: "Chinese books",
+          text: "Search in Traditional or Simplified, convert Simplified to Traditional, and read vertical text.",
+        },
+        {
+          icon: "ai",
+          title: "AI, if you want it",
+          text: "Connect Claude and other assistants over MCP, or use the reading companion, summaries and semantic search.",
+        },
+      ],
+      start: "Install with Docker",
+      more: "For more, see the",
+      guide: "installation guide",
+      foot: [
+        ["Support", "/support/"],
+        ["Privacy policy", "/privacy/"],
+        ["Releases", "https://github.com/oalieno/beepub/releases"],
+      ],
+    };
+
+const commands = `mkdir beepub && cd beepub
+curl -LO https://raw.githubusercontent.com/oalieno/beepub/main/docker-compose.yml
+docker compose up -d`;
+---
+
+{
+  notFound ? (
+    <StarlightHero />
+  ) : (
+    <div class="landing not-content">
+      <section class="top">
+        <h1 id="_top">{title}</h1>
+        <p class="lead">{tagline}</p>
+        <p class="actions">
+          <a class="button primary" href={`${base}/install/`}>
+            {t.install}
+          </a>
+          <a class="button" href="https://demo.beepub.app">
+            {t.demo}
+          </a>
+        </p>
+        <Image
+          class="shot"
+          src={zh ? libraryZh : libraryEn}
+          alt={t.shot}
+          widths={[960, 1440, 2000, 3002]}
+          sizes="(min-width: 72rem) 110rem, 150vw"
+          quality={90}
+          loading="eager"
+        />
+      </section>
+
+      <section class="features">
+        {t.features.map((f) => (
+          <div>
+            <svg viewBox="0 0 24 24" aria-hidden="true" set:html={icons[f.icon as keyof typeof icons]} />
+            <h2>{f.title}</h2>
+            <p>{f.text}</p>
+          </div>
+        ))}
+      </section>
+
+      <section class="start">
+        <h2>{t.start}</h2>
+        <Code code={commands} lang="bash" />
+        <p>
+          {t.more}{zh ? "" : " "}
+          <a href={`${base}/install/`}>{t.guide}</a>
+          {zh ? "。" : "."}
+        </p>
+      </section>
+
+      <nav>
+        {t.foot.map(([name, href]) => (
+          <a href={href}>{name}</a>
+        ))}
+        <a
+          href={zh ? "/" : "/zh-tw/"}
+          lang={zh ? "en" : "zh-TW"}
+          hreflang={zh ? "en" : "zh-TW"}
+        >
+          {zh ? "English" : "繁體中文"}
+        </a>
+      </nav>
+    </div>
+  )
+}
+
+<style>
+  .landing {
+    --gap: clamp(4rem, 2.5rem + 5vw, 7rem);
+    font-size: 1.125rem;
+    color: var(--sl-color-gray-2);
+  }
+
+  h1,
+  h2,
+  p {
+    margin: 0;
+  }
+
+  h1,
+  h2 {
+    font-weight: 700;
+    line-height: 1.3;
+    text-wrap: balance;
+    color: var(--sl-color-white);
+  }
+
+  h1 {
+    font-size: clamp(2.125rem, 1.4rem + 2.8vw, 3.5rem);
+    line-height: 1.2;
+  }
+
+  .top {
+    padding-top: clamp(1rem, 4vw, 3.5rem);
+    text-align: center;
+  }
+
+  .lead {
+    max-width: 40rem;
+    margin: 1.25rem auto 0;
+    font-size: clamp(1.125rem, 1.05rem + 0.4vw, 1.3125rem);
+    line-height: 1.7;
+    text-wrap: balance;
+  }
+
+  /* Chinese lines end at a comma or a stop, not inside a word. */
+  .lead:lang(zh) {
+    word-break: keep-all;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.625rem;
+    margin-top: 1.75rem;
+  }
+
+  .button {
+    display: inline-flex;
+    align-items: center;
+    height: 2.875rem;
+    padding-inline: 1.375rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.625rem;
+    background: var(--code-bg);
+    font-size: 1.0625rem;
+    font-weight: 500;
+    text-decoration: none;
+    color: var(--sl-color-white);
+  }
+
+  .button:hover {
+    background: var(--sl-color-gray-6);
+  }
+
+  .button.primary {
+    border-color: transparent;
+    background: var(--sl-color-white);
+    color: var(--sl-color-black);
+  }
+
+  .button.primary:hover {
+    background: var(--sl-color-gray-2);
+  }
+
+  .shot {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-top: clamp(2.5rem, 5vw, 4rem);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: clamp(0.375rem, 1vw, 0.75rem);
+    box-shadow: 0 24px 60px -20px rgb(60 45 25 / 0.28);
+  }
+
+  .features {
+    display: grid;
+    gap: 2.5rem 3rem;
+    margin-top: var(--gap);
+  }
+
+  svg {
+    width: 1.625rem;
+    height: 1.625rem;
+    fill: none;
+    stroke: var(--sl-color-accent);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .features h2 {
+    margin: 0.5rem 0 0.25rem;
+    font-size: 1.1875rem;
+  }
+
+  .features p {
+    font-size: 1.0625rem;
+    line-height: 1.7;
+  }
+
+  .start {
+    max-width: 46rem;
+    margin: var(--gap) auto 0;
+    text-align: center;
+  }
+
+  .start h2 {
+    margin-bottom: 1.5rem;
+    font-size: clamp(1.5rem, 1.3rem + 0.9vw, 2.125rem);
+  }
+
+  .start p {
+    margin-top: 1rem;
+    font-size: 1.0625rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  .start p a {
+    color: var(--sl-color-accent);
+    text-underline-offset: 0.2em;
+  }
+
+  .start :global(pre) {
+    text-align: start;
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.75rem;
+    margin-top: var(--gap);
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--sl-color-gray-5);
+    font-size: 1rem;
+  }
+
+  nav a {
+    color: var(--sl-color-gray-3);
+    text-decoration: none;
+  }
+
+  nav a:hover {
+    color: var(--sl-color-white);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  @media (min-width: 42rem) {
+    .features {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  @media (min-width: 62rem) {
+    .features {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+</style>
