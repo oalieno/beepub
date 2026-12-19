@@ -7,21 +7,48 @@
  * the reader who opened it: it could call any API with their session.
  * Books are files from anywhere; none of them is given that.
  *
+ * Nor does it fetch anything from another site (see outside.ts): only
+ * the book's own files, which the reader hands it as blobs, and what the
+ * app sets a page in, its fonts.
+ *
  * Each HTML document gets a Content-Security-Policy of its own, as the
  * first thing in its head, before the browser has parsed anything else:
- * no script of any kind runs, no plugin loads. Nothing is taken out of
- * the document, so the positions that highlights and progress are kept
- * by (CFIs count elements) stay what they were. Only where a policy has
- * nowhere to go — a document without a head, an SVG shown as a page —
- * are the scripts and handlers themselves removed.
+ * no script of any kind runs, no plugin loads, nothing comes from
+ * elsewhere. No element is taken out of the document, so the positions
+ * that highlights and progress are kept by (CFIs count elements) stay
+ * what they were. Only where a policy has nowhere to go — a document
+ * without a head, an SVG shown as a page — are the scripts, handlers and
+ * addresses themselves removed. Two things no policy stops are undone in
+ * every document: a stylesheet named before the root element, and a
+ * `<meta>` that sends the page on to another address.
  */
+import { isOutside, withoutOutsideUrls } from "#lib/outside.ts";
 
 const HTML_TYPES = ["application/xhtml+xml", "text/html"];
 const SVG_TYPE = "image/svg+xml";
 const SCRIPT_TYPES = /(java|ecma)script/i;
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 
-export const INERT_POLICY = "script-src 'none'; object-src 'none'";
+/** The app's own address is named: `'self'` in a blob's document is not
+ *  the same thing in every browser. */
+function policy(): string {
+  const own = window.location.origin;
+  return `default-src ${own} blob: data: 'unsafe-inline'; script-src 'none'; object-src 'none'`;
+}
+
+const outside = (url: string) => isOutside(url, window.location.href);
+
+/** What a policy does not reach. */
+function keepHere(doc: Document) {
+  for (const node of Array.from(doc.childNodes))
+    if (node.nodeType === Node.PROCESSING_INSTRUCTION_NODE) {
+      const href = /\bhref\s*=\s*(["'])(.*?)\1/.exec(node.nodeValue ?? "")?.[2];
+      if (href && outside(href)) node.remove();
+    }
+  for (const meta of Array.from(doc.querySelectorAll("meta[http-equiv]")))
+    if (/^\s*refresh\s*$/i.test(meta.getAttribute("http-equiv") ?? ""))
+      meta.removeAttribute("http-equiv");
+}
 
 function strip(doc: Document) {
   for (const el of Array.from(doc.querySelectorAll("script"))) el.remove();
@@ -33,7 +60,21 @@ function strip(doc: Document) {
         /^\s*javascript:/i.test(attr.value)
       )
         el.removeAttributeNode(attr);
+      // (A link is followed only when it is tapped.)
+      else if (
+        /^(href|src|srcset|poster|data)$/i.test(attr.localName) &&
+        !/^a$/i.test(el.localName) &&
+        outside(attr.value)
+      )
+        el.removeAttributeNode(attr);
+      else if (/url\(/i.test(attr.value))
+        attr.value = withoutOutsideUrls(attr.value, window.location.href);
     }
+  for (const el of Array.from(doc.querySelectorAll("style")))
+    el.textContent = withoutOutsideUrls(
+      el.textContent ?? "",
+      window.location.href,
+    );
 }
 
 /** One of the book's files, as text of the given type, made inert.
@@ -48,6 +89,7 @@ export function inert(text: string, type: string): string {
     type as DOMParserSupportedType,
   );
   if (doc.querySelector("parsererror")) return text;
+  keepHere(doc);
   const head = html
     ? Array.from(doc.documentElement.children).find(
         (el) => el.localName === "head",
@@ -56,7 +98,7 @@ export function inert(text: string, type: string): string {
   if (head) {
     const meta = doc.createElementNS(XHTML_NS, "meta");
     meta.setAttribute("http-equiv", "Content-Security-Policy");
-    meta.setAttribute("content", INERT_POLICY);
+    meta.setAttribute("content", policy());
     head.insertBefore(meta, head.firstChild);
   } else {
     strip(doc);

@@ -1,4 +1,5 @@
 import DOMPurify from "dompurify";
+import { isOutside } from "#lib/outside.ts";
 
 // Allow common inline + block tags used by epub metadata, markdown notes,
 // and footnote content. Drops <script>, <style>, <iframe>, event handlers,
@@ -54,6 +55,19 @@ const ALLOWED_ATTR = [
   "lang",
   "dir",
 ];
+
+// A picture on another site is not fetched (see outside.ts). It leaves no
+// broken frame behind. (There is no document to clean on the server.)
+if (DOMPurify.isSupported)
+  DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+    if (
+      node.localName === "img" &&
+      isOutside(node.getAttribute("src") ?? "", window.location.href)
+    ) {
+      node.removeAttribute("src");
+      node.setAttribute("hidden", "");
+    }
+  });
 
 export function sanitizeHtml(html: string | null | undefined): string {
   if (!html) return "";

@@ -854,7 +854,8 @@ export class ReaderCore {
       sha1: undefined,
     }).init()) as unknown as Book;
     const { transformTarget } = book as { transformTarget?: EventTarget };
-    // No script in the book runs (see inert.ts).
+    // No script in the book runs, and it fetches nothing from other
+    // sites (see inert.ts).
     keepInert(transformTarget);
     // Its viewport units mean the page (see page-units.ts).
     measureByPage(transformTarget);
