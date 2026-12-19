@@ -125,9 +125,9 @@
 
 <div class="group flex flex-col sm:flex-row sm:items-center gap-4">
   <!-- Left: Streak + Today -->
-  <div class="flex items-center gap-5">
+  <div class="flex min-w-0 items-center gap-3 sm:gap-5">
     <!-- Streak -->
-    <div class="flex items-center gap-2.5">
+    <div class="flex shrink-0 items-center gap-2.5">
       <div
         class="flex items-center justify-center size-10 rounded-xl {stats.current_streak >
         0
@@ -140,19 +140,22 @@
         <p class="text-2xl font-bold leading-none text-foreground">
           {stats.current_streak}
         </p>
-        <p class="text-xs text-muted-foreground mt-0.5">
+        <p class="text-xs text-muted-foreground mt-0.5 whitespace-nowrap">
           {m.streak_days({ count: String(stats.current_streak) })}
         </p>
       </div>
     </div>
 
     <!-- Divider -->
-    <div class="w-px h-10 bg-border"></div>
+    <div class="w-px h-10 shrink-0 bg-border"></div>
 
-    <!-- Today's reading + inline goal -->
-    <div>
-      <div class="flex items-baseline gap-1.5">
-        <p class="text-2xl font-bold leading-none text-foreground">
+    <!-- Today's reading + inline goal. On a narrow phone this side gives
+         way: the bar shortens, and a long time drops the goal below it. -->
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+        <p
+          class="text-2xl font-bold leading-none text-foreground break-keep text-balance"
+        >
           {formatTime(stats.today_seconds)}
         </p>
         <Popover.Root bind:open={goalOpen}>
@@ -161,7 +164,7 @@
               {#if goalMinutes != null}
                 <button
                   {...props}
-                  class="text-xs text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-0.5 cursor-pointer rounded px-1 -mx-1 hover:bg-muted"
+                  class="text-xs text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer rounded px-1 -mx-1 hover:bg-muted"
                 >
                   / {formatGoalDisplay(goalMinutes)}
                   <Pencil
@@ -239,13 +242,15 @@
         <!-- The whole row opens the goal editor — the pencil alone is a
              sub-20pt tap target. -->
         <button
-          class="flex items-center gap-2 mt-1 cursor-pointer rounded px-1 -mx-1 hover:bg-muted transition-colors"
+          class="flex max-w-full items-center gap-2 mt-1 cursor-pointer rounded px-1 -mx-1 hover:bg-muted transition-colors"
           aria-label={m.streak_daily_goal()}
           onclick={() => (goalOpen = true)}
         >
-          <span class="text-xs text-muted-foreground">{m.streak_today()}</span>
+          <span class="shrink-0 text-xs text-muted-foreground"
+            >{m.streak_today()}</span
+          >
           <div
-            class="h-1.5 w-20 rounded-full bg-muted-foreground/15 overflow-hidden"
+            class="h-1.5 w-20 min-w-0 rounded-full bg-muted-foreground/15 overflow-hidden"
           >
             <div
               class="h-full rounded-full transition-all duration-300 {goalMet
@@ -254,7 +259,9 @@
               style="width: {progressPercent}%"
             ></div>
           </div>
-          <span class="text-xs text-muted-foreground">{progressPercent}%</span>
+          <span class="shrink-0 text-xs text-muted-foreground"
+            >{progressPercent}%</span
+          >
         </button>
       {:else if goalMinutes == null}
         <p class="text-xs text-muted-foreground mt-0.5">{m.streak_today()}</p>
@@ -263,7 +270,7 @@
   </div>
 
   <!-- Right: Week indicator -->
-  <div class="sm:ml-auto flex items-center">
+  <div class="sm:ml-auto flex shrink-0 items-center">
     <div class="flex items-center gap-2">
       {#each weekDays as day}
         <div
