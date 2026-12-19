@@ -22,6 +22,20 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- A server at home is often plain http on a local address, which iOS
+	     refuses by default. On the internet it still has to be https. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<!-- Why iOS asks, in the question itself; translated in InfoPlist.xcstrings.
+	     The camera is in the menu iOS shows for any picture upload, and choosing
+	     it without this text ends the app. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Takes photos of book covers.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connects to the BeePub server on your local network.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<!-- The scene lifecycle: iOS 27 stops launching apps built without it.
