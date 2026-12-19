@@ -122,10 +122,22 @@ protect the site.
 
 ## This website
 
-This website uses no analytics and sets no cookies of its own. Your choice of
+This website sets no cookies of its own. Your choice of
 light or dark, and the state of the menu, are kept in your browser. The site is
 hosted by Cloudflare, which processes IP addresses and other technical data to
 deliver and protect it.
+
+## Visitor statistics
+
+The demo and this website use Cloudflare Web Analytics to count visits: the pages
+viewed, the site a visitor came from, the country or region, the type of browser
+and device, and how fast pages load. We use this only to see how the sites are
+used and to improve them.
+
+It uses no cookies and stores nothing in your browser. The IP address received
+along the way is not kept, [according to Cloudflare](https://developers.cloudflare.com/speed/observatory/rum-beacon/).
+
+The app and the server software do not contain it.
 
 ## Children
 

@@ -1,4 +1,5 @@
-// The site at beepub.app: static pages, no analytics, no cookies.
+// The site at beepub.app: static pages, no cookies. Cloudflare adds its
+// visitor statistics, which the privacy policy describes.
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 
