@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://beepub.app">Website</a> ·
   <a href="https://demo.beepub.app">Live demo</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·

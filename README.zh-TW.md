@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://beepub.app/zh-tw/">官方網站</a> ·
   <a href="https://demo.beepub.app">線上試用</a> ·
   <a href="#快速安裝">快速安裝</a> ·
   <a href="#功能">功能</a> ·
