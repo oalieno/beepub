@@ -10,19 +10,8 @@ import {
   InvalidEpubError,
 } from "#lib/services/localLibrary.ts";
 
-/** The catalog's credentials, as the device list stores them. */
-interface CatalogAuth {
-  username?: string | null;
-  password?: string | null;
-}
-
 import { authHeaders, OpdsError, type OpdsCredentials } from "./client";
 import type { OpdsBookEntry } from "./parse";
-
-function catalogCreds(catalog: CatalogAuth): OpdsCredentials | undefined {
-  if (!catalog.username) return undefined;
-  return { username: catalog.username, password: catalog.password ?? "" };
-}
 
 /**
  * Rethrows DuplicateBookError / InvalidEpubError from importLocalBook and
@@ -30,7 +19,7 @@ function catalogCreds(catalog: CatalogAuth): OpdsCredentials | undefined {
  */
 export async function downloadAndImport(
   entry: OpdsBookEntry,
-  catalog: CatalogAuth,
+  creds: OpdsCredentials | undefined,
   onProgress?: (pct: number | null) => void,
 ): Promise<LocalBookEntry> {
   const epubUrl = entry.epubUrl;
@@ -38,7 +27,7 @@ export async function downloadAndImport(
   try {
     return await downloadEpubToLibrary({
       url: epubUrl,
-      headers: authHeaders(catalogCreds(catalog)),
+      headers: authHeaders(epubUrl, creds),
       title: entry.title,
       onProgress,
     });

@@ -27,6 +27,7 @@
   import { BookGridSkeleton } from "#lib/components/skeletons/index.ts";
   import * as m from "#lib/paraglide/messages.js";
   import {
+    credentialsOf,
     fetchFeed,
     fetchSearchTemplate,
     OpdsError,
@@ -88,8 +89,7 @@
   let loadToken = 0;
 
   function creds(): OpdsCredentials | undefined {
-    if (!catalog?.username) return undefined;
-    return { username: catalog.username, password: catalog.password ?? "" };
+    return catalog ? credentialsOf(catalog) : undefined;
   }
 
   function loadFeedFrom(target: string): Promise<OpdsFeed> {
@@ -275,7 +275,7 @@
         side,
         catalogId,
         entry,
-        auth: { username: catalog.username, password: catalog.password },
+        auth: creds(),
       });
     }
   }
@@ -354,12 +354,10 @@
       loading = false;
       return;
     }
-    if (side === "device" && found.username) {
+    const signIn = side === "device" ? credentialsOf(found) : undefined;
+    if (signIn) {
       const { OpdsCoverLoader } = await import("#lib/opds/covers.ts");
-      coverLoader = new OpdsCoverLoader({
-        username: found.username,
-        password: found.password ?? "",
-      });
+      coverLoader = new OpdsCoverLoader(signIn);
     }
     catalog = found;
     void loadImportLibraries();

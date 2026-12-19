@@ -15,6 +15,7 @@ import {
 } from "#lib/stores/transfers.ts";
 
 import { OpdsError } from "./errors";
+import type { OpdsCredentials } from "./client";
 import type { OpdsBookEntry } from "./parse";
 
 export interface CatalogItemState {
@@ -32,7 +33,7 @@ interface Job {
   /** Server: the library it goes into. */
   libraryId?: string;
   /** Device: the catalog's sign-in, captured when asked. */
-  auth?: { username?: string | null; password?: string | null };
+  auth?: OpdsCredentials;
   transferId: string;
 }
 
@@ -132,7 +133,7 @@ async function download(
   const { downloadAndImport } = await import("./download");
   const { DuplicateBookError } = await import("#lib/services/localLibrary.ts");
   try {
-    const entry = await downloadAndImport(job.entry, job.auth ?? {}, (pct) => {
+    const entry = await downloadAndImport(job.entry, job.auth, (pct) => {
       setState(job.key, { status: "downloading", pct });
       updateTransfer(job.transferId, { progress: pct });
     });

@@ -19,9 +19,25 @@ import {
   type OpdsFeed,
 } from "./parse";
 
+/** A catalog's sign-in, and the address it is for: it goes nowhere else. */
 export interface OpdsCredentials {
+  catalogUrl: string;
   username: string;
   password: string;
+}
+
+/** The sign-in of a catalog as the device list stores it, if it has one. */
+export function credentialsOf(catalog: {
+  url: string;
+  username?: string | null;
+  password?: string | null;
+}): OpdsCredentials | undefined {
+  if (!catalog.username) return undefined;
+  return {
+    catalogUrl: catalog.url,
+    username: catalog.username,
+    password: catalog.password ?? "",
+  };
 }
 
 export { OpdsError, type OpdsErrorKind } from "./errors";
@@ -43,8 +59,33 @@ export function basicAuthHeader(creds: OpdsCredentials): string {
   );
 }
 
-export function authHeaders(creds?: OpdsCredentials): Record<string, string> {
-  return creds ? { Authorization: basicAuthHeader(creds) } : {};
+/** Whether `url` is the catalog's own: the same origin, or the same host
+ *  moved from http up to https. */
+function isCatalogs(url: string, catalogUrl: string): boolean {
+  try {
+    const [to, own] = [new URL(url), new URL(catalogUrl)];
+    return (
+      to.origin === own.origin ||
+      (own.protocol === "http:" &&
+        to.protocol === "https:" &&
+        to.hostname === own.hostname &&
+        !to.port &&
+        !own.port)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The headers that sign in to `url`. A feed may name pages, covers and
+ *  books on any site: those are asked for without the catalog's password. */
+export function authHeaders(
+  url: string,
+  creds?: OpdsCredentials,
+): Record<string, string> {
+  return creds && isCatalogs(url, creds.catalogUrl)
+    ? { Authorization: basicAuthHeader(creds) }
+    : {};
 }
 
 /** Case-insensitive response-header lookup — iOS keeps the server's casing. */
@@ -70,7 +111,10 @@ async function get(
   try {
     res = await CapacitorHttp.get({
       url,
-      headers: { ...(accept ? { Accept: accept } : {}), ...authHeaders(creds) },
+      headers: {
+        ...(accept ? { Accept: accept } : {}),
+        ...authHeaders(url, creds),
+      },
       responseType,
       // Next/search URLs arrive pre-encoded and opaque; re-encoding would
       // double-escape them.
