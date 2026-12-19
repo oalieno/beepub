@@ -248,7 +248,7 @@
     <col />
     <col class="w-[22%]" />
     <col class="w-[18%]" />
-    {#if showStatus}<col class="w-24" />{/if}
+    {#if showStatus}<col class="w-36" />{/if}
     {#if showSize}<col class="w-24" />{/if}
     {#if showDate}<col class="w-36" />{/if}
     <col class="w-12" />
