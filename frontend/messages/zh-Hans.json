@@ -981,6 +981,8 @@
   "local_linked_badge": "与服务器同步中",
   "local_nav_books": "书库",
   "local_nav_settings": "设置",
+  "about_support": "支持",
+  "about_privacy": "隐私政策",
   "local_settings_page_title": "设置 - BeePub",
   "catalogs_page_title": "OPDS 目录 - BeePub",
   "catalogs_empty": "还没有目录",

@@ -3,6 +3,7 @@
   import { ChevronRight, RefreshCw, Rss } from "@lucide/svelte";
   import KosyncSettingsDialog from "#lib/components/KosyncSettingsDialog.svelte";
   import LanguageSection from "#lib/components/settings/LanguageSection.svelte";
+  import AboutSection from "#lib/components/settings/AboutSection.svelte";
   import AppearanceSection from "#lib/components/settings/AppearanceSection.svelte";
   import * as m from "#lib/paraglide/messages.js";
 
@@ -51,6 +52,8 @@
       <ChevronRight size={16} class="text-muted-foreground/50" />
     </button>
   </div>
+
+  <AboutSection />
 </div>
 
 <KosyncSettingsDialog bind:open={kosyncOpen} />

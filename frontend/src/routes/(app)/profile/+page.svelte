@@ -25,6 +25,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as m from "#lib/paraglide/messages.js";
   import LanguageSection from "#lib/components/settings/LanguageSection.svelte";
+  import AboutSection from "#lib/components/settings/AboutSection.svelte";
   import AppearanceSection from "#lib/components/settings/AppearanceSection.svelte";
   import ApiTokensSection from "#lib/components/settings/ApiTokensSection.svelte";
   import EReaderSection from "#lib/components/settings/EReaderSection.svelte";
@@ -386,6 +387,8 @@
       </a>
     {/each}
   </div>
+
+  <AboutSection />
 
   <!-- Logout -->
   <div class="mt-4 bg-card card-soft rounded-2xl overflow-hidden">
