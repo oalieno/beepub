@@ -42,8 +42,12 @@ on servers we have no access to, so we cannot reset it for you.
 - Open the same address in the browser of that device. If it does not open
   there, the problem is the network or the server, not the app.
 - Enter the whole address, with the port if there is one.
-- Use an `https://` address if you can: iOS may refuse an unencrypted
-  connection.
+- An `http://` address works on your local network only: an IP address such as
+  `http://192.168.1.10`, or a name that ends in `.local`. From outside, use
+  an `https://` address.
+- When iOS asks whether BeePub may access your local network, allow it. If you
+  refused before, turn it on in the settings of iOS, under Privacy & Security →
+  Local Network.
 - `localhost` means the device itself. Use the server's own address or domain.
 
 ### Can I use the app without a server?

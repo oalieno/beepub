@@ -9,11 +9,14 @@
  * rel="next" link verbatim — query parameter conventions differ per
  * server, so the URL is opaque.
  *
- * Resolved URLs are filtered to https: here, which is where the app's
- * HTTPS-only posture (no ATS exceptions on iOS) gets enforced. Feeds the
- * server fetches for us (`allowHttp`) keep http: links too — a catalog on
- * the home network rarely has a certificate.
+ * Resolved URLs are filtered here. https: always stays. In a feed the app
+ * reads itself, http: stays only if the feed came over http: too and the
+ * link is on the local network: a catalog on the internet cannot lead the
+ * app there. Feeds the server fetches for us (`allowHttp`) keep every http:
+ * link — a catalog on the home network rarely has a certificate.
  */
+
+import { appMayConnect } from "#lib/localAddress.ts";
 
 export interface ParseOptions {
   allowHttp?: boolean;
@@ -127,6 +130,12 @@ function childText(el: Element, ns: string, localName: string): string | null {
   return text ? text : null;
 }
 
+function isUsable(url: URL, baseUrl: string, opts: ParseOptions): boolean {
+  if (url.protocol !== "http:") return url.protocol === "https:";
+  if (opts.allowHttp) return true;
+  return new URL(baseUrl).protocol === "http:" && appMayConnect(url);
+}
+
 function resolveUrl(
   href: string | null,
   baseUrl: string,
@@ -135,8 +144,7 @@ function resolveUrl(
   if (!href) return null;
   try {
     const url = new URL(href, baseUrl);
-    if (url.protocol === "https:") return url.toString();
-    return opts.allowHttp && url.protocol === "http:" ? url.toString() : null;
+    return isUsable(url, baseUrl, opts) ? url.toString() : null;
   } catch {
     return null;
   }
@@ -293,13 +301,9 @@ export function parseOpenSearchDescription(
     const resolved = new URL(
       raw.replaceAll("{searchTerms}", TERMS_TOKEN),
       docUrl,
-    ).toString();
-    if (
-      !resolved.startsWith("https:") &&
-      !(opts.allowHttp && resolved.startsWith("http:"))
-    )
-      return null;
-    return resolved.replaceAll(TERMS_TOKEN, "{searchTerms}");
+    );
+    if (!isUsable(resolved, docUrl, opts)) return null;
+    return resolved.toString().replaceAll(TERMS_TOKEN, "{searchTerms}");
   } catch {
     return null;
   }

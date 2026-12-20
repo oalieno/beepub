@@ -17,6 +17,7 @@
     Lock,
     ChevronRight,
   } from "@lucide/svelte";
+  import { appMayConnect } from "#lib/localAddress.ts";
   import * as m from "#lib/paraglide/messages.js";
   import {
     catalogSide,
@@ -96,10 +97,13 @@
       formError = m.catalogs_url_invalid();
       return;
     }
-    // The app reaches catalogs itself and iOS allows https only; the
-    // server fetches for us, and a home-network catalog is often http.
-    const schemes = side === "device" ? ["https:"] : ["https:", "http:"];
-    if (!schemes.includes(parsed.protocol)) {
+    // The app reaches catalogs itself: http only on the local network. The
+    // server's are fetched by the server, over either.
+    const allowed =
+      side === "device"
+        ? appMayConnect(parsed)
+        : ["https:", "http:"].includes(parsed.protocol);
+    if (!allowed) {
       formError =
         side === "device"
           ? m.catalogs_url_invalid()

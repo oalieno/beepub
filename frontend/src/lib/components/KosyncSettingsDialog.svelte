@@ -7,6 +7,7 @@
   import { Label } from "#lib/components/ui/label/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { Loader2 } from "@lucide/svelte";
+  import { appMayConnect } from "#lib/localAddress.ts";
   import * as m from "#lib/paraglide/messages.js";
   import {
     KosyncError,
@@ -81,7 +82,7 @@
       formError = m.kosync_url_invalid();
       return;
     }
-    if (parsed.protocol !== "https:") {
+    if (!appMayConnect(parsed)) {
       formError = m.kosync_url_invalid();
       return;
     }
