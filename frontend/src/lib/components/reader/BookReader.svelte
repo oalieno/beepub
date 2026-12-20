@@ -82,9 +82,11 @@
     faceOf,
     LEAD_FONTS,
     leadBookFonts,
+    quoteFaces,
     routeLegacyMing,
     type ReaderFont,
   } from "#lib/reader/fonts.ts";
+  import { LATIN_MARK, markLatinText } from "#lib/reader/latin.ts";
   import { isIOSDevice, setupSwipeNavigation } from "./touch-navigation";
   import { snapRangeToWordBounds } from "./word-snap";
 
@@ -274,7 +276,7 @@
    *  device's own — which is what shows until the typeface's slices have
    *  arrived, and for good where they cannot be fetched. */
   function fontStack(): string {
-    return `${leadFonts()}, ${faceOf(fontFamily).serif ? SERIF_FONTS : SANS_FONTS}`;
+    return `var(${LEAD_FONTS}), ${faceOf(fontFamily).serif ? SERIF_FONTS : SANS_FONTS}`;
   }
 
   /** The head of that list — also what leads the lists the book itself
@@ -307,7 +309,8 @@
   font-family: "${VPUNCT_SANS}";
   src: url("${fonts}/beepub-vpunct-sans.woff2") format("woff2");
   unicode-range: ${VPUNCT_RANGE};
-}`;
+}
+${quoteFaces(fonts)}`;
   }
 
   // The page's own colours (the themed body below; the slide's two
@@ -331,8 +334,12 @@
       ? `p, div, span, li, ul, ol, dl, dt, dd, table, tr, td, th, caption, h1, h2, h3, h4, h5, h6, blockquote, pre, code, section, article, aside, figure, figcaption, small, em, strong, b, i, u { color: inherit; }
 a { color: #d8a558; }`
       : "";
+    const quotes = faceOf(fontFamily).quotes;
+    const latin = quotes
+      ? `html[${LATIN_MARK}] { ${LEAD_FONTS}: "${quotes}", ${leadFonts()}; }\n`
+      : "";
     return `html { font-size: ${fontSize}px !important; ${LEAD_FONTS}: ${leadFonts()}; }
-body {
+${latin}body {
   font-family: ${fontStack()};
   font-size: ${fontSize}px !important;
   line-height: ${lineHeight};
@@ -2230,6 +2237,7 @@ ${darkOverrides}
     vertical = !!core?.vertical;
     pushLayout();
     leadBookFonts(doc);
+    markLatinText(doc);
     if (core?.vertical) pinVerticalPunctuation(doc);
     routeLegacyMing(doc);
     ondirection?.(!!core?.advancesLeftward(), vertical);
@@ -2252,6 +2260,7 @@ ${darkOverrides}
   }) {
     core?.setGhostLayout(layoutFor);
     leadBookFonts(doc);
+    markLatinText(doc);
     if (isVertical) pinVerticalPunctuation(doc);
     routeLegacyMing(doc);
     // The live document gets this from the gesture layer.

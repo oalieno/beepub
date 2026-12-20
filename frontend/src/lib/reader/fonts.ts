@@ -35,7 +35,29 @@ interface Face {
   serif: boolean;
   /** Device fonts of the same kind, tried before the generic ones. */
   kin: string[];
+  /** The face for the quotation marks of a Latin text (latin.ts), where
+   *  this one draws them as wide as a Chinese character. */
+  quotes?: string;
 }
+
+const QUOTES_SERIF = "BeePub Quotes Serif";
+const QUOTES_SANS = "BeePub Quotes Sans";
+
+/** The @font-face rules of those; `fonts` is the address they are at. */
+export const quoteFaces = (fonts: string) =>
+  [
+    [QUOTES_SERIF, "serif"],
+    [QUOTES_SANS, "sans"],
+  ]
+    .map(
+      ([family, file]) => `@font-face {
+  font-family: "${family}";
+  src: url("${fonts}/beepub-quotes-${file}.woff2") format("woff2");
+  font-weight: 200 900;
+  unicode-range: U+2018-201A, U+201C-201E;
+}`,
+    )
+    .join("\n");
 
 const FACES: Record<ReaderFont, Face> = {
   mincho: {
@@ -43,12 +65,14 @@ const FACES: Record<ReaderFont, Face> = {
     sheet: minchoSheet,
     serif: true,
     kin: [],
+    quotes: QUOTES_SERIF,
   },
   gothic: {
     family: "Noto Sans TC Variable",
     sheet: gothicSheet,
     serif: false,
     kin: [],
+    quotes: QUOTES_SANS,
   },
   kai: {
     family: "LXGW WenKai TC",

@@ -255,3 +255,41 @@ test("the chosen typeface leads the fonts a book names for itself; its code stay
     .poll(async () => (await lists()).plain)
     .toBe('"BeePub VPunct Sans", serif');
 });
+
+/** How much room one character takes along the line in the chapter's own
+ *  text, in units of the size of type. */
+const widthOf = (page: Page, char: string) =>
+  page.evaluate(async (char) => {
+    const doc: Document = window.__beepubReaderNG.core.getContents()[0].doc;
+    const p = doc.querySelector("p")!;
+    const span = p.appendChild(doc.createElement("span"));
+    span.style.cssText = "font-size: 100px; position: absolute; text-indent: 0";
+    span.textContent = char;
+    await doc.fonts.load(getComputedStyle(span).font, char);
+    await doc.fonts.ready;
+    const { width, height } = span.getBoundingClientRect();
+    span.remove();
+    // One side is the character, the other the line, which is wider; which
+    // is which depends on the book being horizontal or vertical.
+    return Math.min(width, height) / 100;
+  }, char);
+
+for (const font of ["mincho", "gothic"]) {
+  test(`quotation marks are narrow in an English book and wide in a Chinese one: ${font}`, async ({
+    page,
+    request,
+  }) => {
+    const english = await seedFixture(request, NOTES_BOOK);
+    const chinese = await seedFixture(request, NINE_CHAPTERS_BOOK);
+    await openBook(page, english, { font, turn: "fade" }, NOTES_BOOK);
+    for (const [char, max] of [
+      ["’", 0.3],
+      ["“", 0.5],
+      ["”", 0.5],
+    ] as const)
+      expect(await widthOf(page, char)).toBeLessThan(max);
+    await openBook(page, chinese, { font, turn: "fade" }, NINE_CHAPTERS_BOOK);
+    for (const char of ["’", "“", "”", "字"])
+      expect(await widthOf(page, char)).toBeCloseTo(1, 1);
+  });
+}
