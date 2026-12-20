@@ -41,7 +41,7 @@ docker compose logs --tail 200 backend
 
 ### 沒有伺服器可以使用 app 嗎？
 
-可以。選擇**這台裝置**，再從「檔案」或 OPDS 書目加入書籍，書籍會存放在裝置上。App 目前尚未在 App Store 上架。
+可以。選擇**這台裝置**，再從「檔案」或 OPDS 目錄加入書籍，書籍會存放在裝置上。App 目前尚未在 App Store 上架。
 
 ### 如何刪除帳號與資料？
 

@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/src/assets/screenshots/hero.zh-TW.webp" alt="BeePub：電腦上的書庫、直排中文書的閱讀畫面，以及手機上有劃線的英文書">
+  <img src="docs/src/assets/screenshots/hero.zh-TW.webp" alt="BeePub：電腦上的書庫、直排中文書的閱讀畫面，以及手機上有畫線的英文書">
 </p>
 
 BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏覽器、iPhone 與 iPad 上閱讀，也能透過 OPDS 與 KOReader 搭配電子閱讀器使用。它可以取代 calibre-web，且不需要先安裝 Calibre。
@@ -35,14 +35,14 @@ BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏�
 - 支援直排，標點位置正確
 - 每本書可個別切換橫排或直排
 - 繁簡通用搜尋，輸入繁體也能找到簡體書
-- 簡體書可轉換為繁體，並保留劃線
+- 簡體書可轉換為繁體，並保留畫線
 - TXT 小說自動分章，支援 UTF-8、GBK、Big5 編碼
 - 書籍資料來源包含博客來、金石堂、Readmoo、Pubu，以及 Google Books、Open Library、Goodreads、Hardcover
 - 介面語言：繁體中文、简体中文、English
 
 ### 自動轉檔
 
-支援上傳 **EPUB、MOBI、AZW3、TXT、CBZ**，並自動轉換為 EPUB。Kindle 格式的書同樣能使用劃線、搜尋、離線閱讀與 KOReader 同步，原始檔案會保留。
+支援上傳 **EPUB、MOBI、AZW3、TXT、CBZ**，並自動轉換為 EPUB。Kindle 格式的書同樣能使用畫線、搜尋、離線閱讀與 KOReader 同步，原始檔案會保留。
 
 ### 大型書庫也能快速瀏覽
 
@@ -52,7 +52,7 @@ BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏�
 
 - **iOS app（即將推出）**：支援 iPhone 與 iPad，可下載書籍離線閱讀，也可不連接伺服器單獨使用
 - **KOReader**：內建進度同步伺服器，無須另外架設
-- **OPDS**：支援 OPDS 的閱讀 app 皆可瀏覽與下載書籍，也能在 BeePub 中加入其他 OPDS 書目
+- **OPDS**：支援 OPDS 的閱讀 app 皆可瀏覽與下載書籍，也能在 BeePub 中加入其他 OPDS 目錄
 - **Calibre**：可直接連結現有書庫，僅讀取，不會修改書籍檔案與 `metadata.db`
 
 ### AI（選配）
@@ -66,7 +66,7 @@ BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏�
 
 ### 閱讀與書庫管理
 
-- **閱讀**：翻頁與連續捲動、仿真翻頁、劃線與筆記、自選字型、深色模式、連續閱讀天數
+- **閱讀**：翻頁與連續捲動、仿真翻頁、畫線與筆記、自選字型、深色模式、連續閱讀天數
 - **管理**：多書庫與使用者權限、書架、系列、標籤、批次編輯、重複書籍偵測、實體書登錄
 - **版本**：同一作品的不同版本合併顯示，各自保留閱讀進度
 
@@ -79,8 +79,8 @@ BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏�
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/src/assets/screenshots/vertical.webp" alt="直排中文書與劃線"></td>
-    <td width="50%"><img src="docs/src/assets/screenshots/english.webp" alt="英文書與劃線"></td>
+    <td width="50%"><img src="docs/src/assets/screenshots/vertical.webp" alt="直排中文書與畫線"></td>
+    <td width="50%"><img src="docs/src/assets/screenshots/english.webp" alt="英文書與畫線"></td>
   </tr>
   <tr>
     <td><img src="docs/src/assets/screenshots/library.zh-TW.webp" alt="封面檢視的書庫"></td>
@@ -88,7 +88,7 @@ BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏�
   </tr>
   <tr>
     <td><img src="docs/src/assets/screenshots/discover.zh-TW.webp" alt="探索頁的推薦"></td>
-    <td><img src="docs/src/assets/screenshots/highlights.zh-TW.webp" alt="所有劃線和筆記集中在一頁"></td>
+    <td><img src="docs/src/assets/screenshots/highlights.zh-TW.webp" alt="所有畫線和筆記集中在一頁"></td>
   </tr>
 </table>
 
@@ -157,7 +157,7 @@ Calibre 書庫；之後在 Calibre 新增或修改的書，會由定期同步自
 任何 OPDS 用戶端（KOReader、Readest、Foliate、Cantook 和大多數閱讀器 app）都能瀏覽、搜尋、下載你的書：
 
 ```
-書目網址：  https://<你的網址>/opds
+目錄網址：  https://<你的網址>/opds
 帳號密碼：  你的 BeePub 帳號和密碼（HTTP Basic）
 ```
 
@@ -174,7 +174,7 @@ KOReader 預設的 _binary_ 檢查碼，所以請透過 OPDS 下載書，兩邊�
 
 ### AI 助理：MCP
 
-BeePub 內建 MCP（Model Context Protocol）伺服器，AI 助理可以直接使用*你的*書庫：以模糊書名、關鍵字或標籤找書、搜尋全文段落、讀取章節、回顧目前進度之前的內容，以及取得劃線與筆記。
+BeePub 內建 MCP（Model Context Protocol）伺服器，AI 助理可以直接使用*你的*書庫：以模糊書名、關鍵字或標籤找書、搜尋全文段落、讀取章節、回顧目前進度之前的內容，以及取得畫線與筆記。
 
 在 **個人 → API Token** 建立 token。顯示 token 的視窗裡有 Claude Code 和 Codex 可以直接複製的設定，也提供適用於其他助理的設定提示。Claude
 Code 的設定是：
