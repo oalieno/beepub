@@ -679,6 +679,12 @@ ${darkOverrides}
   // return or start reading here (a page turn).
   let peekReturn: { cfi: string; percentage: number | null } | null = null;
   let peekSaveHold = false;
+  // The saved position the book was opened at, until the reader moves on
+  // from it. What this screen reports for it is the start of a page, which
+  // lies at or before it, and elsewhere on a screen of another size: saved,
+  // it would walk the position backwards with every device the book is
+  // merely opened on. So nothing is saved while this stands.
+  let savedPlace: string | null = null;
   // Position bridged from an e-reader (kosync), newer than the stored CFI.
   let kosyncMarker: {
     percentage: number;
@@ -834,6 +840,12 @@ ${darkOverrides}
       // Reading on: a chapter that would not load is behind them.
       clearFailure();
     }
+    // (A layout change re-anchors the page: no move.)
+    if (
+      userMove ||
+      (!restoringProgress && !peekSaveHold && r.reason !== "anchor")
+    )
+      savedPlace = null;
     const wasAtEnd = isAtEnd;
     // (Scrolled: the end of the last chapter is on screen — entering
     // that chapter is not the end of the book.)
@@ -848,7 +860,7 @@ ${darkOverrides}
     emitProgress();
     if (isAtEnd && !wasAtEnd) onatend?.();
 
-    if (restoringProgress || peekSaveHold) return;
+    if (restoringProgress || peekSaveHold || savedPlace) return;
     debouncedSave();
     if (userMove) onactivity?.();
     rememberProgress(bookId, currentCfi, currentPercentage, {
@@ -871,7 +883,7 @@ ${darkOverrides}
    *  totalProgression 0..1. */
   function buildProgressSave(trackActivity: boolean): ProgressSave {
     return {
-      locator: locatorFromCfi(currentCfi, {
+      locator: locatorFromCfi(savedPlace ?? currentCfi, {
         totalProgression: currentPercentage / 100,
         position: currentPage,
       }),
@@ -890,11 +902,14 @@ ${darkOverrides}
   }
 
   function canSave() {
-    return !!currentCfi && !peekSaveHold;
+    return !!currentCfi && !peekSaveHold && !savedPlace;
   }
 
   async function saveProgress(trackActivity = true) {
-    if (!canSave()) return;
+    if (canSave()) await sendProgress(trackActivity);
+  }
+
+  async function sendProgress(trackActivity: boolean) {
     try {
       await sync.saveProgress(bookId, buildProgressSave(trackActivity));
     } catch {
@@ -903,10 +918,11 @@ ${darkOverrides}
   }
 
   /** Parent-triggered save (manual sync buttons): cancel the debounce and
-   *  persist the current position right now. */
+   *  persist the current position right now, moved or not — it is what the
+   *  push that follows has to send. */
   export async function flushProgress(): Promise<void> {
     if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
-    await saveProgress(false);
+    if (currentCfi && !peekSaveHold) await sendProgress(false);
   }
 
   function handleBeforeUnload() {
@@ -919,6 +935,8 @@ ${darkOverrides}
     percentage: number | null;
     sectionPageCounts: number[];
     devicePosition: ProgressState["devicePosition"];
+    /** Only the copy kept here: whether it was ever saved is not known. */
+    unconfirmed?: boolean;
   }
 
   async function loadSavedProgress(): Promise<SavedProgress | null> {
@@ -945,6 +963,7 @@ ${darkOverrides}
             >[0],
           ),
           devicePosition: null,
+          unconfirmed: true,
         }
       );
     }
@@ -1094,7 +1113,9 @@ ${darkOverrides}
       currentPercentage = clampPercentage(saved.percentage);
     }
     emitProgress();
+    const place = saved?.unconfirmed ? null : (saved?.cfi ?? null);
     if (initialCfi) {
+      savedPlace = place;
       startPeek(saved?.cfi ?? null, saved?.percentage ?? null);
       if (await navigateQuietly(initialCfi)) return;
       // A dead jump target gets no percentage fallback: progress isn't
@@ -1103,7 +1124,10 @@ ${darkOverrides}
       return;
     }
     if (saved?.cfi) {
-      if (await navigateQuietly(saved.cfi)) return;
+      if (await navigateQuietly(saved.cfi)) {
+        savedPlace = place;
+        return;
+      }
       const landing =
         saved.percentage != null ? percentTarget(saved.percentage) : null;
       if (saved.percentage != null && landing) {
@@ -1191,9 +1215,15 @@ ${darkOverrides}
     onpeekchange?.(null);
     dismissMenu();
     const again = () => returnFromPeek();
+    // Back to the saved position: as at opening, no move.
+    if (savedPlace) restoringProgress = true;
     let outcome = await reach(cfi, again);
-    if (outcome === "unresolved" && percentage != null)
-      outcome = await reachPercentage(percentage, again);
+    restoringProgress = false;
+    if (outcome === "unresolved") {
+      savedPlace = null;
+      if (percentage != null)
+        outcome = await reachPercentage(percentage, again);
+    }
     // The way back did not load: still visiting, the way back still
     // offered.
     if (outcome === "failed" && !peekReturn) {
@@ -1722,7 +1752,8 @@ ${darkOverrides}
     dismissMenu();
     const before = { userNavigated, peek: peekReturn };
     const visiting = peekSaveHold;
-    if (!visiting) startPeek(currentCfi || null, currentPercentage);
+    if (!visiting)
+      startPeek(savedPlace ?? (currentCfi || null), currentPercentage);
     userNavigated = true;
     const index = brokenHighlightIds.has(hl.id) ? sectionIndexOf(hl) : null;
     const outcome = await reach(index ?? hl.cfi_range, () =>

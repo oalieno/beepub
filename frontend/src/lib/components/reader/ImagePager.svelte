@@ -163,6 +163,10 @@
   // Set on any user move. Decides whether an e-reader position found at
   // open still gets adopted outright or is only offered.
   let userNavigated = false;
+  // Still on the page the book was saved at and opened to. Nothing is saved
+  // then: a pair is named by its first page, which may be the one before
+  // (as BookReader's savedPlace).
+  let atSavedPlace = false;
   // Position bridged from an e-reader (kosync), newer than the stored CFI.
   let kosyncMarker: {
     percentage: number;
@@ -272,6 +276,7 @@
     // belongs to is stable across resizes.
     const spread = spreads[spreadIndexOf(spreads, clamped)];
     const wasAtEnd = atEnd;
+    atSavedPlace = false;
     pageIndex = spread?.[0]?.index ?? clamped;
     resetZoom();
     emitPosition();
@@ -561,6 +566,7 @@
     if (found === pageIndex) return;
     const wasAtEnd = atEnd;
     pageIndex = found;
+    atSavedPlace = false;
     userNavigated = true;
     emitPosition();
     onactivity?.();
@@ -1394,7 +1400,10 @@
   }
 
   async function saveProgress(trackActivity = true) {
-    if (!canSave()) return;
+    if (canSave() && !atSavedPlace) await sendProgress(trackActivity);
+  }
+
+  async function sendProgress(trackActivity: boolean) {
     try {
       await sync.saveProgress(bookId, buildProgressSave(trackActivity));
     } catch {
@@ -1412,11 +1421,11 @@
 
   export async function flushProgress(): Promise<void> {
     if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
-    await saveProgress(false);
+    if (canSave()) await sendProgress(false);
   }
 
   function handleBeforeUnload() {
-    if (!canSave()) return;
+    if (!canSave() || atSavedPlace) return;
     sync.saveProgressBeacon(bookId, buildProgressSave(false));
   }
 
@@ -1424,6 +1433,8 @@
     cfi: string | null;
     percentage: number | null;
     devicePosition: ProgressState["devicePosition"];
+    /** Only the copy kept here: whether it was ever saved is not known. */
+    unconfirmed?: boolean;
   } | null> {
     try {
       const state = await sync.getProgress(bookId);
@@ -1443,6 +1454,7 @@
           cfi: kept.cfi,
           percentage: kept.percentage,
           devicePosition: null,
+          unconfirmed: true,
         }
       );
     }
@@ -1480,7 +1492,11 @@
       restoring = true;
       let target: number | null = null;
       if (initialCfi) target = pageForCfi(initialCfi);
-      if (target == null && saved?.cfi) target = pageForCfi(saved.cfi);
+      let opensAtSaved = false;
+      if (target == null && saved?.cfi) {
+        target = pageForCfi(saved.cfi);
+        opensAtSaved = target != null && !saved.unconfirmed;
+      }
       if (target == null && saved?.percentage != null) {
         target = pageFromPercent(saved.percentage, list.length);
         if (saved.cfi) onrestorefallback?.(saved.percentage);
@@ -1497,6 +1513,7 @@
       }
       started = true;
       goToPage(target ?? 0, "restore");
+      atSavedPlace = opensAtSaved;
       restoring = false;
       await tick();
       await Promise.all(current.map((p) => loadImage(p)));
