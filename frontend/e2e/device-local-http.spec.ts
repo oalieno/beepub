@@ -8,7 +8,9 @@ import { seedFixture, simulateApp, type Fixture } from "./ng-helpers";
  * local one wherever the tests run; CapacitorHttp falls back to fetch.
  */
 
-test.use({ storageState: ADMIN_STATE });
+// (The app has no service worker. A browser on localhost has one, and it
+// would fetch the catalog of the last test past its route.)
+test.use({ storageState: ADMIN_STATE, serviceWorkers: "block" });
 
 const BOOK: Fixture = {
   file: "e2e-test-book.epub",
