@@ -258,6 +258,9 @@ export const booksApi = {
       // crengine-style xpointer for the position; kosync serves it to
       // e-readers so they land on the paragraph, not the chapter start.
       xpointer?: string;
+      // Time read since the last save that arrived.
+      active_seconds?: number;
+      // The same for servers that do not know the above.
       track_activity?: boolean;
     },
   ) => put(`/books/${bookId}/progress`, data),

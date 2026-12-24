@@ -7,6 +7,8 @@
 import { booksApi } from "#lib/api/books.ts";
 import { apiBase, getAuthHeader } from "#lib/api/client.ts";
 
+import { putBackSeconds, takeSeconds } from "#lib/services/readingClock.ts";
+
 import { cfiOf, locatorFromCfi } from "./locator";
 import { densePageCounts } from "./progress";
 import type { BookPayload, BookSource } from "./source";
@@ -41,7 +43,7 @@ class BeepubBookSource implements BookSource {
  *  Unit boundary: wire percentage is 0..100, totalProgression is 0..1;
  *  totalProgression undefined maps to percentage null ("keep stored"),
  *  never 0. */
-function toWireProgress(state: ProgressSave) {
+function toWireProgress(state: ProgressSave, activeSeconds: number) {
   const totalProgression = state.locator.locations.totalProgression;
   return {
     cfi: cfiOf(state.locator) ?? "",
@@ -53,6 +55,7 @@ function toWireProgress(state: ProgressSave) {
     section_page_counts: densePageCounts(state.sectionPageCounts),
     total_pages: state.totalPages,
     xpointer: state.xpointer ?? undefined,
+    active_seconds: activeSeconds,
     track_activity: state.trackActivity,
   };
 }
@@ -91,7 +94,13 @@ class BeepubSyncBackend implements SyncBackend {
   }
 
   async saveProgress(bookId: string, state: ProgressSave): Promise<void> {
-    await booksApi.updateProgress(bookId, toWireProgress(state));
+    const seconds = takeSeconds();
+    try {
+      await booksApi.updateProgress(bookId, toWireProgress(state, seconds));
+    } catch (e) {
+      putBackSeconds(seconds);
+      throw e;
+    }
   }
 
   saveProgressBeacon(bookId: string, state: ProgressSave): void {
@@ -100,7 +109,7 @@ class BeepubSyncBackend implements SyncBackend {
     fetch(`${apiBase()}/books/${bookId}/progress`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...getAuthHeader() },
-      body: JSON.stringify(toWireProgress(state)),
+      body: JSON.stringify(toWireProgress(state, takeSeconds())),
       keepalive: true,
     });
   }

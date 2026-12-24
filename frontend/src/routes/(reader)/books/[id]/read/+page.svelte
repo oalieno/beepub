@@ -12,6 +12,12 @@
     storedWritingMode,
     type ReaderSettings,
   } from "#lib/reader/settings.ts";
+  import {
+    addUnsent,
+    closeReading,
+    openReading,
+    turnReading,
+  } from "#lib/services/readingClock.ts";
   /**
    * The reader route. Loads a book through BookReader (the foliate-based
    * engine in $lib/reader) and wraps it in the product chrome: the desktop
@@ -674,6 +680,25 @@
     }
   }
 
+  // -------------------------------------------------------- reading time
+
+  function handleReaderReady() {
+    rendered = true;
+    openReading();
+  }
+
+  /** The reader has moved: the time since the last move was read. A BeePub
+   *  server gets it with the next save; for any other book the device's
+   *  ledger keeps it. */
+  function countReading() {
+    const ms = turnReading();
+    if (isBeepub) addUnsent(ms);
+    else
+      void import("#lib/services/readingLedger.ts").then(({ tickReading }) =>
+        tickReading(ms),
+      );
+  }
+
   // ------------------------------------------------------ reading status
 
   async function fetchInteractionAndStartTimer() {
@@ -1205,6 +1230,7 @@
     document.documentElement.style.overflow = prevHtmlOverflow;
     document.body.style.overflow = prevBodyOverflow;
     if (readingTimer) clearTimeout(readingTimer);
+    closeReading();
     if (!localEntry) return;
     // Push this session's reading state. The delay sequences the sync
     // after the reader's final save (parent/child onDestroy ordering
@@ -1311,7 +1337,7 @@
             pageTurn={pagerTurn}
             shift={pagerShift}
             padding={pagerPadding}
-            onready={() => (rendered = true)}
+            onready={handleReaderReady}
             onerror={() => (loadError = true)}
             ontap={handleReaderTap}
             ontoc={(t) => (toc = t)}
@@ -1320,12 +1346,7 @@
               chapterLabel = c.label;
             }}
             onprogress={(p) => (percentage = p.percentage)}
-            onactivity={() => {
-              if (!isBeepub)
-                void import("#lib/services/readingLedger.ts").then(
-                  ({ tickReading }) => tickReading(),
-                );
-            }}
+            onactivity={countReading}
             onticks={(t) => (sectionTicks = t)}
             ondirection={(rtl) => (isRtl = rtl)}
             onrestorefallback={(pct) =>
@@ -1368,7 +1389,7 @@
               if (!hasDbTitle && typeof b.metadata?.title === "string")
                 title = b.metadata.title;
             }}
-            onready={() => (rendered = true)}
+            onready={handleReaderReady}
             onerror={() => (loadError = true)}
             ontap={handleReaderTap}
             ontoc={(t) => (toc = t)}
@@ -1384,15 +1405,7 @@
             onillustrationschange={(list) => (illustrations = list)}
             onillustrationclick={(ill) => (viewingIllustration = ill)}
             onprogress={(p) => (percentage = p.percentage)}
-            onactivity={() => {
-              // beepub-kind saves carry track_activity — the server credits
-              // the 'web' device row itself. Local/kosync books tick the
-              // device ledger instead.
-              if (!isBeepub)
-                void import("#lib/services/readingLedger.ts").then(
-                  ({ tickReading }) => tickReading(),
-                );
-            }}
+            onactivity={countReading}
             onticks={(t) => (sectionTicks = t)}
             ondirection={(rtl) => (isRtl = rtl)}
             onscrolled={(on) => (scrolled = on)}

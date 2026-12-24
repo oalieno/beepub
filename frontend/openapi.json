@@ -4911,6 +4911,19 @@
       },
       "ProgressUpdate": {
         "properties": {
+          "active_seconds": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Seconds"
+          },
           "cfi": {
             "title": "Cfi",
             "type": "string"
@@ -6020,7 +6033,7 @@
         "type": "object"
       },
       "SyncProgressIn": {
-        "description": "ProgressUpdate minus track_activity (synced reading never counts\ntoward activity/streaks) plus the client's LWW anchor.",
+        "description": "ProgressUpdate minus the reading time (synced reading never counts\ntoward activity/streaks) plus the client's LWW anchor.",
         "properties": {
           "cfi": {
             "title": "Cfi",

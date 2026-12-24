@@ -317,3 +317,26 @@ test("an explicit ?cfi= is a visit: progress stays put until the reader moves on
     .poll(async () => (await getProgress(page, bookId)).cfi)
     .toBe(after.cfi);
 });
+
+test("a page's whole time goes with the save, the first page's too, and a backup save takes nothing from it", async ({
+  page,
+}) => {
+  const bookId = await seedBook(page.request);
+  await page.clock.install();
+  const saves: { active_seconds: number }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PUT" && r.url().endsWith("/progress"))
+      saves.push(r.postDataJSON());
+  });
+  await openBook(page, bookId, { restore: "1" });
+  const total = () => saves.reduce((sum, s) => sum + s.active_seconds, 0);
+  for (const read of [50, 100]) {
+    // Longer than the reader's half-minute backup save.
+    await page.clock.fastForward(50_000);
+    await turnPages(page, 1);
+    await page.clock.fastForward(2_500);
+    // (The clock runs on by itself meanwhile: a few seconds more.)
+    await expect.poll(total).toBeGreaterThanOrEqual(read);
+    expect(total()).toBeLessThan(read + 20);
+  }
+});

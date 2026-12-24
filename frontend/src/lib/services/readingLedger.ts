@@ -7,8 +7,8 @@
  * add). Serverless reading accumulates here and backfills the streak the
  * moment a server is connected.
  *
- * beepub-kind books are deliberately NOT ticked: their saves carry
- * track_activity and the server credits the 'web' device row already.
+ * beepub-kind books are deliberately NOT ticked: their saves carry the time
+ * read (readingClock.ts) and the server credits the 'web' device row.
  */
 import { Preferences } from "@capacitor/preferences";
 import { get } from "svelte/store";
@@ -21,16 +21,12 @@ import { getIsOnline } from "#lib/services/network.ts";
 import { authStore } from "#lib/stores/auth.ts";
 
 const LEDGER_KEY = "reading-ledger";
-/** Mirrors the backend accumulator's MAX_READING_SESSION_GAP — a longer
- *  gap means the user walked away, not read. */
-const MAX_GAP_MS = 300_000;
 const KEEP_DAYS = 60;
 const PUSH_DAYS = 30;
 const MAX_DAY_SECONDS = 86_400;
 
 type Ledger = Record<string, number>;
 
-let lastTick = 0;
 let pushInFlight: Promise<void> | null = null;
 
 /** Device-local calendar date — what the user perceives as "today". */
@@ -57,16 +53,13 @@ function cutoffISO(days: number): string {
 }
 
 /** Called by the reader on every user-driven relocation for non-beepub
- *  books. Credits the gap since the previous tick, session-gap capped. */
-export async function tickReading(): Promise<void> {
-  const now = Date.now();
-  const delta = now - lastTick;
-  lastTick = now;
-  if (delta <= 0 || delta >= MAX_GAP_MS) return;
+ *  books, with the time read since the previous one. */
+export async function tickReading(ms: number): Promise<void> {
+  if (ms <= 0) return;
   const ledger = await readLedger();
   const today = localDateISO();
   ledger[today] = Math.min(
-    (ledger[today] ?? 0) + Math.round(delta / 1000),
+    (ledger[today] ?? 0) + Math.round(ms / 1000),
     MAX_DAY_SECONDS,
   );
   const cutoff = cutoffISO(KEEP_DAYS);

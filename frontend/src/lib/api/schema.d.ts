@@ -4180,6 +4180,8 @@ export interface components {
         };
         /** ProgressUpdate */
         ProgressUpdate: {
+            /** Active Seconds */
+            active_seconds?: number | null;
             /** Cfi */
             cfi: string;
             /** Current Page */
@@ -4515,7 +4517,7 @@ export interface components {
         };
         /**
          * SyncProgressIn
-         * @description ProgressUpdate minus track_activity (synced reading never counts
+         * @description ProgressUpdate minus the reading time (synced reading never counts
          *     toward activity/streaks) plus the client's LWW anchor.
          */
         SyncProgressIn: {

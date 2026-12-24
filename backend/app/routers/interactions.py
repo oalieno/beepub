@@ -170,6 +170,20 @@ async def get_progress(
     return interaction.reading_progress
 
 
+# A longer gap means the reader walked away.
+MAX_READING_SESSION_GAP = 300
+
+
+def _seconds_since_last_save(interaction: UserBookInteraction, now: datetime) -> int:
+    """Reading time for a reader that does not measure it (an older app)."""
+    last = (interaction.reading_progress or {}).get("last_read_at")
+    try:
+        delta = (now - datetime.fromisoformat(last)).total_seconds()
+    except (ValueError, TypeError):
+        return 0
+    return int(delta) if 0 < delta < MAX_READING_SESSION_GAP else 0
+
+
 @router.put("/{book_id}/progress")
 async def update_progress(
     book_id: uuid.UUID,
@@ -181,42 +195,28 @@ async def update_progress(
     interaction = await _get_or_create_interaction(current_user.id, book_id, db)
 
     now = datetime.now(UTC)
-    # Track reading minutes from time delta (only when triggered by user action)
-    if body.track_activity:
-        old_last_read = None
-        if interaction.reading_progress and interaction.reading_progress.get(
-            "last_read_at"
-        ):
-            try:
-                old_last_read = datetime.fromisoformat(
-                    interaction.reading_progress["last_read_at"]
-                )
-            except (ValueError, TypeError):
-                pass
-        if old_last_read:
-            delta = (now - old_last_read).total_seconds()
-            MAX_READING_SESSION_GAP = 300  # 5 minutes
-            if 0 < delta < MAX_READING_SESSION_GAP:
-                delta_seconds = int(delta)
-                today = await today_in_app_timezone(db)
-                # One statement, the adding done by the database: two
-                # saves at once (two tabs; a save and the page's last
-                # beacon) neither collide on the day's row nor lose
-                # each other's seconds.
-                stmt = pg_insert(ReadingActivity).values(
-                    user_id=current_user.id,
-                    device_id=WEB_DEVICE_ID,
-                    date=today,
-                    seconds=delta_seconds,
-                )
-                await db.execute(
-                    stmt.on_conflict_do_update(
-                        index_elements=["user_id", "device_id", "date"],
-                        set_={
-                            "seconds": ReadingActivity.seconds + stmt.excluded.seconds
-                        },
-                    )
-                )
+    seconds = body.active_seconds
+    if seconds is None:
+        seconds = (
+            _seconds_since_last_save(interaction, now) if body.track_activity else 0
+        )
+    if seconds:
+        today = await today_in_app_timezone(db)
+        # One statement, the adding done by the database: two saves at once
+        # (two tabs; a save and the page's last beacon) neither collide on
+        # the day's row nor lose each other's seconds.
+        stmt = pg_insert(ReadingActivity).values(
+            user_id=current_user.id,
+            device_id=WEB_DEVICE_ID,
+            date=today,
+            seconds=seconds,
+        )
+        await db.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["user_id", "device_id", "date"],
+                set_={"seconds": ReadingActivity.seconds + stmt.excluded.seconds},
+            )
+        )
 
     progress: dict = {
         "cfi": body.cfi,

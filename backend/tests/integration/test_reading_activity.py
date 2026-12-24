@@ -97,8 +97,9 @@ async def test_web_accumulator_lands_in_web_row(admin_client):
         f"/api/books/{book_id}/progress", json={"cfi": "epubcfi(/6/2!/4/2)"}
     )
     assert first.status_code == 200
-    # The accumulator credits the gap between two user-driven saves.
-    await asyncio.sleep(0.1)
+    # Without a measured time (an older app) the gap between two
+    # user-driven saves counts.
+    await asyncio.sleep(1.1)
     second = await admin_client.put(
         f"/api/books/{book_id}/progress", json={"cfi": "epubcfi(/6/2!/4/4)"}
     )
@@ -117,7 +118,29 @@ async def test_web_accumulator_lands_in_web_row(admin_client):
         ).all()
     assert len(rows) == 1
     assert rows[0].device_id == "web"
-    assert rows[0].seconds >= 0
+    assert rows[0].seconds >= 1
+
+
+async def test_measured_reading_time_is_added_as_it_is(admin_client):
+    library_id = await create_library(admin_client)
+    book = await upload_epub(admin_client, library_id)
+    url = f"/api/books/{book['id']}/progress"
+
+    async def save(**fields):
+        body = {"cfi": "epubcfi(/6/2!/4/2)", **fields}
+        return await admin_client.put(url, json=body)
+
+    # The first page counts; a backup save in between takes nothing away
+    # and adds nothing, whatever time has passed.
+    assert (await save(active_seconds=50)).status_code == 200
+    await asyncio.sleep(1.1)
+    assert (await save(active_seconds=0, track_activity=False)).status_code == 200
+    assert (await save(active_seconds=0)).status_code == 200
+    assert (await save(active_seconds=70, track_activity=False)).status_code == 200
+    assert (await save(active_seconds=-1)).status_code == 422
+
+    stats = (await admin_client.get("/api/books/reading-stats")).json()
+    assert stats["today_seconds"] == 120
 
 
 def _entry(day, seconds: int) -> dict:

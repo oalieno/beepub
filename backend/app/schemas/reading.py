@@ -47,6 +47,10 @@ class ProgressUpdate(BaseModel):
     # crengine-style xpointer computed by the reader for the same position;
     # kosync GET serves it to e-readers for a paragraph-level landing.
     xpointer: str | None = Field(default=None, max_length=1000)
+    # Time read since the last save that arrived, as the reader measured it.
+    active_seconds: int | None = Field(default=None, ge=0, le=86400)
+    # Readers that do not send the above: whether the time since the last
+    # save counts as read.
     track_activity: bool = True
 
     @field_validator("section_page_counts", mode="before")
@@ -202,7 +206,7 @@ class SyncHighlightIn(BaseModel):
 
 
 class SyncProgressIn(BaseModel):
-    """ProgressUpdate minus track_activity (synced reading never counts
+    """ProgressUpdate minus the reading time (synced reading never counts
     toward activity/streaks) plus the client's LWW anchor."""
 
     cfi: str
