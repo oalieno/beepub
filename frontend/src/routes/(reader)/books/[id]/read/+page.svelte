@@ -131,6 +131,11 @@
     image: false,
     embedding: false,
   });
+  // What the server's administrator has not set up is not offered.
+  let hasCompanion = $derived(aiEnabled && aiStatus.companion);
+  let hasIllustrations = $derived(aiEnabled && aiStatus.image);
+  // (The chapter summaries are the tag model's work.)
+  let hasRecap = $derived(aiEnabled && aiStatus.tag);
   let title = $state("");
   // The record's display title wins over the file's own.
   let hasDbTitle = false;
@@ -1288,7 +1293,7 @@
         offline={!$isOnline}
         backHref={localEntry ? `/local/${bookId}` : null}
         onback={fromShelf ? backToShelf : undefined}
-        showAi={aiEnabled}
+        showAi={hasCompanion}
         onprev={scrolled ? undefined : () => activeReader()?.prev()}
         onnext={scrolled ? undefined : () => activeReader()?.next()}
         onthemeToggle={handleThemeToggle}
@@ -1379,7 +1384,6 @@
             {writingMode}
             {fullPage}
             {sectionWeights}
-            showAi={aiEnabled}
             aiBookId={aiEnabled ? aiBookId : null}
             offline={readerOffline}
             onloadfailure={handleLoadFailure}
@@ -1400,8 +1404,8 @@
             onhighlightschange={(list) => (highlights = list)}
             onbrokenhighlights={(ids) => (brokenHighlightIds = new Set(ids))}
             onshare={(hl) => (shareHighlight = hl)}
-            oncompanion={openCompanion}
-            onillustrate={handleIllustrate}
+            oncompanion={hasCompanion ? openCompanion : undefined}
+            onillustrate={hasIllustrations ? handleIllustrate : undefined}
             onillustrationschange={(list) => (illustrations = list)}
             onillustrationclick={(ill) => (viewingIllustration = ill)}
             onprogress={(p) => (percentage = p.percentage)}
@@ -1572,7 +1576,7 @@
         unavailable={unavailableToc}
         trying={tryingToc}
         ontry={tryTocChapter}
-        loadRecap={aiBookId && !isImageBook
+        loadRecap={hasRecap && aiBookId && !isImageBook
           ? () => booksApi.getRecap(aiBookId!, reader?.getCurrentCfi() ?? "")
           : null}
         onchapter={(href) => {
@@ -1651,7 +1655,7 @@
       {isImageBook}
       highlightCount={highlights.length}
       offline={!$isOnline}
-      showAi={aiEnabled}
+      showAi={hasCompanion}
       onprev={scrolled ? undefined : () => activeReader()?.prev()}
       onnext={scrolled ? undefined : () => activeReader()?.next()}
       ontoc={() => toggleSidebar("toc")}

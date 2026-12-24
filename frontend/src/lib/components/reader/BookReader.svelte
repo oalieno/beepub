@@ -106,7 +106,6 @@
     writingMode = "auto",
     fullPage = false,
     sectionWeights = null,
-    showAi = false,
     aiBookId = null,
     offline = false,
     claim,
@@ -165,8 +164,6 @@
     writingMode?: WritingMode;
     /** The text fills the window instead of keeping to a measure. */
     fullPage?: boolean;
-    /** AI actions in the selection menu (BeePub-server books only). */
-    showAi?: boolean;
     /** Server identity for the AI illustrations (the book's own id, or
      *  the linked id of a local copy); null leaves them off. */
     aiBookId?: string | null;
@@ -2542,7 +2539,6 @@ ${darkOverrides}
       <HighlightMenu
         hasExisting={!!existingHighlight}
         activeRaw={existingHighlight?.color ?? lastHighlightRaw}
-        {showAi}
         {offline}
         onhighlight={handleHighlight}
         onrestyle={handleRestyle}
@@ -2551,7 +2547,7 @@ ${darkOverrides}
         oncopy={handleCopy}
         onshare={handleShare}
         onillustrate={onillustrate ? handleIllustrate : undefined}
-        oncompanion={handleCompanion}
+        oncompanion={oncompanion ? handleCompanion : undefined}
       />
     </div>
   {/if}

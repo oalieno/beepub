@@ -24,7 +24,6 @@
     hasExisting = false,
     activeRaw = "yellow",
     offline = false,
-    showAi = true,
     onhighlight,
     onrestyle,
     onnote,
@@ -38,8 +37,6 @@
     /** Current color+style: the existing highlight's, or the last used. */
     activeRaw?: string;
     offline?: boolean;
-    /** AI actions are BeePub-server features; hidden for other backends. */
-    showAi?: boolean;
     onhighlight?: (raw?: string) => void;
     onrestyle?: (raw: string) => void;
     onnote?: () => void;
@@ -162,9 +159,9 @@
       </button>
     {/if}
 
-    <!-- Each AI action shows only when its handler is wired: the new
-         reader offers the companion before it has illustrations. -->
-    {#if showAi && onillustrate}
+    <!-- Each AI action shows only when its handler is wired: for a book on
+         a BeePub server that has the feature set up. -->
+    {#if onillustrate}
       <div class="w-px h-4 bg-border"></div>
       <button
         class="p-0.5 transition-colors transform {offline
@@ -186,7 +183,7 @@
       </button>
     {/if}
 
-    {#if showAi && oncompanion}
+    {#if oncompanion}
       <div class="w-px h-4 bg-border"></div>
       <button
         class="p-0.5 transition-colors transform {offline
