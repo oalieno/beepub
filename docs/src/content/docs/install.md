@@ -30,9 +30,8 @@ as the stack definition. It refers to no other files.
 
 Create a library, open it, and upload EPUB, MOBI, AZW3, TXT or CBZ files.
 
-To use an existing Calibre library, see
-[Importing a Calibre library](https://github.com/oalieno/beepub#importing-a-calibre-library).
-BeePub reads it in place and never writes to it.
+To use an existing Calibre library, see [Calibre](/calibre/). BeePub reads it in
+place and never writes to it.
 
 ## Change the settings
 
@@ -54,6 +53,8 @@ docker compose up -d
 Set the two paths before the first start. Changing them later does not move
 data that is already stored.
 
+The other settings are described under [Settings](/reverse-proxy/#settings).
+
 ## Use your own domain
 
 Put BeePub behind a reverse proxy such as Caddy, Traefik or nginx, and let the
@@ -68,7 +69,8 @@ services:
 ```
 
 Use HTTPS if BeePub can be reached from the internet: without it, passwords
-travel unprotected.
+travel unprotected. For sample configurations, see
+[Reverse proxy](/reverse-proxy/).
 
 ## Back up
 
@@ -80,8 +82,7 @@ docker compose exec -T postgres pg_dump -U beepub -Fc beepub > beepub-db.dump
 docker compose exec -T backend tar -C /data -cf - . > beepub-data.tar
 ```
 
-Keep the two files together. To restore them, see
-[Restoring](https://github.com/oalieno/beepub#restoring).
+Keep the two files together. To restore them, see [Restore](/backup/#restore).
 
 ## Update
 
@@ -95,12 +96,10 @@ docker compose pull && docker compose up -d
 If you set `BEEPUB_VERSION`, change it to the new release before running this.
 What changed is listed under
 [Releases](https://github.com/oalieno/beepub/releases); read the upgrade notes
-of every version you skip.
+of every version you skip. To go back a version, or to upgrade from 0.13 or
+earlier, see [Upgrade](/backup/#upgrade).
 
 ## More guides
 
-These are in the README for now:
-
-- [E-readers: OPDS and KOReader sync](https://github.com/oalieno/beepub#e-readers-opds-and-koreader-sync)
-- [AI assistants: MCP](https://github.com/oalieno/beepub#ai-assistants-mcp)
-- [All settings](https://github.com/oalieno/beepub#configuration)
+- [E-readers and OPDS](/e-readers/)
+- [AI assistants (MCP)](/mcp/)

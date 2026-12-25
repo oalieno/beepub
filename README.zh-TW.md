@@ -59,8 +59,8 @@ BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏�
 
 不啟用 AI 也能使用完整的書庫與閱讀功能。MCP 不需要 API 金鑰，其他功能可使用 Gemini 或相容 OpenAI 的 API。
 
-- 透過 [MCP](#ai-助理mcp) 讓 Claude 等 AI 助理存取書庫，章節摘要預設只提供到目前的閱讀進度
-- 伴讀助理，可針對正在閱讀的內容提問
+- 透過 [MCP](https://beepub.app/zh-tw/mcp/) 讓 Claude 等 AI 助理存取書庫，章節摘要預設只提供到目前的閱讀進度
+- 閱讀夥伴，可針對正在閱讀的內容提問
 - 自動標籤、章節摘要、插圖生成
 - 語意搜尋與相似書籍推薦
 
@@ -124,7 +124,7 @@ curl -Lo .env https://raw.githubusercontent.com/oalieno/beepub/main/.env.example
 docker compose pull && docker compose up -d
 ```
 
-資料庫升級會在啟動時自動執行，且無法降版，升級前請[先備份](#資料與備份)。
+資料庫升級會在啟動時自動執行，且無法降版，升級前請[先備份](https://beepub.app/zh-tw/backup/)。
 
 ### 從原始碼建置
 
@@ -135,144 +135,13 @@ git clone https://github.com/oalieno/beepub.git && cd beepub
 docker compose up -d --build
 ```
 
-## 設定指南
+## 使用指南
 
-### 匯入 Calibre 書庫
-
-把 Calibre 書庫（包含 `metadata.db` 的資料夾）以唯讀方式掛載到 `backend` 和 `worker`；`docker-compose.yml`
-中兩個服務都已附上註解掉的設定：
-
-```yaml
-volumes:
-  # ...existing volumes...
-  - /path/to/calibre:/calibre:ro
-```
-
-重新啟動後，到 **管理 → Calibre** 匯入偵測到的書庫。書直接從掛載點讀取，BeePub 不會寫入你的
-Calibre 書庫；之後在 Calibre 新增或修改的書，會由定期同步自動加入。要提供多個書庫，就把每個書庫掛成
-`/calibre` 底下的子資料夾。
-
-### 電子閱讀器：OPDS 與 KOReader 同步
-
-任何 OPDS 用戶端（KOReader、Readest、Foliate、Cantook 和大多數閱讀器 app）都能瀏覽、搜尋、下載你的書：
-
-```
-目錄網址：  https://<你的網址>/opds
-帳號密碼：  你的 BeePub 帳號和密碼（HTTP Basic）
-```
-
-KOReader 還能透過 BeePub 同步閱讀進度。在 KOReader 打開 **工具 → 進度同步 → 自訂同步伺服器**，設定：
-
-```
-伺服器：  https://<你的網址>/kosync
-帳號：    你的 BeePub 帳號
-密碼：    你的 BeePub 密碼
-```
-
-KOReader 裝置之間會同步到精確位置，與書庫相符的書籍，也會在 BeePub 中顯示閱讀器上的進度。從舊版升級後，請先登入網頁一次，舊帳號才會啟用同步。比對書用的是
-KOReader 預設的 _binary_ 檢查碼，所以請透過 OPDS 下載書，兩邊才會是同一個檔案。
-
-### AI 助理：MCP
-
-BeePub 內建 MCP（Model Context Protocol）伺服器，AI 助理可以直接使用*你的*書庫：以模糊書名、關鍵字或標籤找書、搜尋全文段落、讀取章節、回顧目前進度之前的內容，以及取得畫線與筆記。
-
-在 **個人 → API Token** 建立 token。顯示 token 的視窗裡有 Claude Code 和 Codex 可以直接複製的設定，也提供適用於其他助理的設定提示。Claude
-Code 的設定是：
-
-```bash
-claude mcp add --transport http beepub https://<你的網址>/mcp \
-  --header "Authorization: Bearer bpk_…"
-```
-
-所有工具皆為唯讀，範圍限於 token 所屬帳號能看到的書庫。章節摘要的防劇透在伺服器端執行：除非你明確要求整本書，助理只能取得目前閱讀進度之前的摘要。
-
-### 反向代理
-
-放在 Traefik、Caddy、nginx 等反向代理後面時，`BACKEND_URL` 維持指向內部的 Docker 服務，並替前端設定
-SvelteKit 的公開網址：
-
-```yaml
-services:
-  frontend:
-    environment:
-      ORIGIN: https://reader.example.com
-      BACKEND_URL: http://backend:8000
-```
-
-`BACKEND_URL` 只給前端伺服器呼叫內部 API 用，瀏覽器的請求仍然走公開網址和 nginx 的 `/api` 代理。
-
-### 設定
-
-主要設定都在 `.env`：
-
-- `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`：資料庫無法從 compose 網路外連線，可安全使用預設值
-- `SECRET_KEY`：JWT 簽章密鑰；沒設定時會自動產生並存在 `data` volume。要自己控管或更換時再設定，更換後所有人都會被登出
-- `PORT`：對外的 nginx 連接埠
-- `CORS_ORIGINS`：允許呼叫 API 的公開網址，以逗號分隔；任何連接埠的 localhost 一律允許
-- `LOG_FORMAT`：`console` 或 `json`
-
-AI 與書籍資料來源的 API 金鑰，安裝完成後在管理設定頁填寫。
-
-## 資料與備份
-
-Docker Compose 把執行資料放在三個 named volume：
-
-- `data`：BeePub 儲存的所有檔案：`books/`（上傳的書）、`covers/`、`illustrations/`（產生的插圖）、`app/`（自動產生的
-  JWT 密鑰）
-- `postgres_data`：資料庫
-- `redis_data`：Redis 狀態（可丟棄）
-
-### 備份
-
-完整備份包含兩部分：資料庫 dump 與 `data` 的副本。兩者都可以在 BeePub 執行中進行。
-
-```bash
-# 資料庫，一致的快照
-docker compose exec -T postgres pg_dump -U beepub -Fc beepub > beepub-db.dump
-
-# 書、封面、插圖和密鑰
-docker compose exec -T backend tar -C /data -cf - . > beepub-data.tar
-```
-
-（`beepub` 是預設的資料庫名稱和使用者；如果設過 `POSTGRES_DB` / `POSTGRES_USER`，
-請改用對應的值。若設定了 `BEEPUB_DATA_PATH`，第二行可改為直接複製該資料夾。）
-
-PostgreSQL 執行中時，不要直接複製 `postgres_data` volume 或 `BEEPUB_POSTGRES_PATH`
-資料夾來備份：不同時間點複製的檔案無法還原成可啟動的資料庫。請用上面的 `pg_dump`，或先停掉整個 stack。
-
-### 還原
-
-還原到全新安裝（或覆蓋既有安裝的內容）：
-
-```bash
-docker compose up -d postgres
-docker compose exec -T postgres pg_restore -U beepub -d beepub \
-    --clean --if-exists --no-owner < beepub-db.dump
-docker compose run --rm -T --no-deps backend tar -C /data -xf - < beepub-data.tar
-docker compose up -d
-```
-
-兩者必須來自同一次備份，因為資料庫記錄了應有的檔案。
-
-### 升級
-
-每次啟動都會執行該版本的資料庫升級，且無法降版：由新版升級過的資料庫無法再用於舊版。因此：
-
-- 升級前先備份。
-- 在 `.env` 把 `BEEPUB_VERSION` 設為固定版本，避免使用 `latest` 時因重新拉取映像而意外升級。
-- 若要退回舊版，請先還原升級前的備份，再啟動舊版。
-
-若要將資料存放在指定的資料夾（例如 NAS 的共享資料夾），請在 `.env` 設定主機上的絕對路徑：
-
-```bash
-BEEPUB_DATA_PATH=/srv/beepub/data
-BEEPUB_POSTGRES_PATH=/srv/beepub/postgres
-```
-
-從 0.13 或更早的版本升級：那些版本把書、封面、插圖和密鑰分放在四個 volume（`books_data`、`covers_data`、`illustrations_data`、`app_data`）。`migrate`
-服務第一次啟動時會逐檔搬進 `data`；若中斷，下次啟動會繼續，也不需要兩倍空間。搬完後舊 volume
-就空了，可以刪除。如果你曾把其中某個指到主機資料夾，該資料夾不會變動，請自行將內容搬到 `BEEPUB_DATA_PATH`
-底下對應的子資料夾（例如 `books/`）。
+- [Calibre](https://beepub.app/zh-tw/calibre/)：連結現有的 Calibre 書庫，從原位置讀取
+- [電子閱讀器與 OPDS](https://beepub.app/zh-tw/e-readers/)：在 KOReader 等閱讀器中瀏覽與下載書籍，並同步閱讀進度
+- [AI 助理（MCP）](https://beepub.app/zh-tw/mcp/)：讓 AI 助理搜尋與讀取書庫
+- [反向代理與設定](https://beepub.app/zh-tw/reverse-proxy/)：自己的網域、HTTPS，以及各項設定
+- [備份、還原與升級](https://beepub.app/zh-tw/backup/)，以及資料的存放位置
 
 ## 開發
 

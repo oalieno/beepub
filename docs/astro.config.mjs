@@ -63,6 +63,39 @@ export default defineConfig({
           ],
         },
         {
+          label: "Guides",
+          translations: { "zh-TW": "使用指南" },
+          items: [
+            { label: "Calibre", slug: "calibre" },
+            {
+              label: "E-readers and OPDS",
+              translations: { "zh-TW": "電子閱讀器與 OPDS" },
+              slug: "e-readers",
+            },
+            {
+              label: "AI assistants (MCP)",
+              translations: { "zh-TW": "AI 助理（MCP）" },
+              slug: "mcp",
+            },
+          ],
+        },
+        {
+          label: "Running the server",
+          translations: { "zh-TW": "伺服器管理" },
+          items: [
+            {
+              label: "Proxy and settings",
+              translations: { "zh-TW": "反向代理與設定" },
+              slug: "reverse-proxy",
+            },
+            {
+              label: "Backup and upgrade",
+              translations: { "zh-TW": "備份、還原與升級" },
+              slug: "backup",
+            },
+          ],
+        },
+        {
           label: "Help",
           translations: { "zh-TW": "說明" },
           items: [

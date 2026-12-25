@@ -44,7 +44,7 @@ on servers we have no access to, so we cannot reset it for you.
 - Enter the whole address, with the port if there is one.
 - An `http://` address works on your local network only: an IP address such as
   `http://192.168.1.10`, or a name that ends in `.local`. From outside, use
-  an `https://` address.
+  an `https://` address; see [Reverse proxy](/reverse-proxy/).
 - When iOS asks whether BeePub may access your local network, allow it. If you
   refused before, turn it on in the settings of iOS, under Privacy & Security →
   Local Network.
@@ -53,7 +53,9 @@ on servers we have no access to, so we cannot reset it for you.
 ### Can I use the app without a server?
 
 Yes. Choose **This device** and add books from Files or an OPDS catalog. They
-are kept on the device. The app is not on the App Store yet.
+are kept on the device; see
+[The app without a server](/e-readers/#the-app-without-a-server). The app is not
+on the App Store yet.
 
 ### How do I delete my account and data?
 
