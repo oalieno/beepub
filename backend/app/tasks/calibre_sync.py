@@ -80,7 +80,7 @@ async def _check_and_sync_calibre() -> None:
                     sync_calibre_library.delay(
                         lib.calibre_path,
                         str(lib.id),
-                        str(lib.created_by),
+                        str(lib.created_by) if lib.created_by else None,
                     )
         finally:
             await client.delete(LOCK_KEY)
@@ -106,7 +106,7 @@ def check_and_sync_calibre() -> None:
     time_limit=6 * 3600 + 300,
 )
 def sync_calibre_library(
-    calibre_path: str, library_id: str, admin_user_id: str
+    calibre_path: str, library_id: str, admin_user_id: str | None
 ) -> None:
     """Celery task: run sync for a single library."""
     import uuid
@@ -118,7 +118,7 @@ def sync_calibre_library(
         sync_calibre_library(
             calibre_path,
             uuid.UUID(library_id),
-            uuid.UUID(admin_user_id),
+            uuid.UUID(admin_user_id) if admin_user_id else None,
         )
     )
 

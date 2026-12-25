@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import redis.asyncio as aioredis
 from sqlalchemy.orm.attributes import flag_modified
@@ -241,6 +242,27 @@ def _parse_calibre_timestamp(ts: str | None) -> datetime | None:
         return None
 
 
+def _calibre_metadata(book: CalibreBookInfo) -> dict[str, Any]:
+    """What Calibre says about a book, in the columns of ours. (Nothing is
+    read from the EPUB itself, which would cost a scan of every file.)"""
+    return {
+        "epub_title": book.title,
+        "epub_authors": book.authors,
+        "epub_publisher": book.publisher,
+        "epub_description": book.description,
+        "epub_published_date": book.published_date,
+        "epub_isbn": book.isbn,
+        "epub_series": book.series,
+        "epub_series_index": book.series_index,
+        "epub_tags": book.tags,
+        "calibre_added_at": _parse_calibre_timestamp(book.added_at),
+    }
+
+
+def _differs(book: Book, metadata: dict[str, Any]) -> bool:
+    return any(getattr(book, column) != value for column, value in metadata.items())
+
+
 def _calibre_row_unchanged(
     last_modified: str | None,
     epub_mtime: datetime | None,
@@ -282,10 +304,12 @@ async def get_sync_status(library_id: uuid.UUID) -> dict | None:
 async def sync_calibre_library(
     calibre_dir: str,
     library_id: uuid.UUID,
-    admin_user_id: uuid.UUID,
+    admin_user_id: uuid.UUID | None,
     then_copy: bool = False,
 ) -> None:
-    """Background task: sync a Calibre library into BeePub. With
+    """Background task: sync a Calibre library into BeePub. New books are
+    recorded as added by ``admin_user_id``, None when the admin who linked
+    the library is gone. With
     ``then_copy`` the books are then copied in and the library cut loose
     from Calibre (linking in "copy" mode): one run, one progress report."""
     client = aioredis.from_url(settings.redis_url)
@@ -355,13 +379,18 @@ async def sync_calibre_library(
 
             for i, cal_book in enumerate(calibre_books):
                 book = existing_books.get(cal_book.calibre_id)
+                metadata = _calibre_metadata(cal_book)
 
                 # Fast path — skips the per-book file stats, which
                 # dominate cold-cache sync time on large libraries.
-                if book is not None and _calibre_row_unchanged(
-                    cal_book.last_modified,
-                    book.epub_mtime,
-                    previous_synced_at,
+                if (
+                    book is not None
+                    and _calibre_row_unchanged(
+                        cal_book.last_modified,
+                        book.epub_mtime,
+                        previous_synced_at,
+                    )
+                    and not _differs(book, metadata)
                 ):
                     result.unchanged += 1
                     if (i + 1) % 500 == 0:
@@ -388,24 +417,9 @@ async def sync_calibre_library(
                             if book.file_path != cal_book.epub_path:
                                 book.file_path = cal_book.epub_path
                                 changed = True
-                            if book.epub_title != cal_book.title:
-                                book.epub_title = cal_book.title
-                                changed = True
-                            if book.epub_authors != cal_book.authors:
-                                book.epub_authors = cal_book.authors
-                                changed = True
-                            calibre_added = _parse_calibre_timestamp(cal_book.added_at)
-                            if book.calibre_added_at != calibre_added:
-                                book.calibre_added_at = calibre_added
-                                changed = True
-                            if book.epub_series != cal_book.series:
-                                book.epub_series = cal_book.series
-                                changed = True
-                            if book.epub_series_index != cal_book.series_index:
-                                book.epub_series_index = cal_book.series_index
-                                changed = True
-                            if book.epub_tags != cal_book.tags:
-                                book.epub_tags = cal_book.tags
+                            if _differs(book, metadata):
+                                for column, value in metadata.items():
+                                    setattr(book, column, value)
                                 changed = True
 
                             # Detect EPUB content edits in Calibre (xhtml/cover
@@ -475,19 +489,6 @@ async def sync_calibre_library(
 
                             book_id = uuid.uuid4()
 
-                            # Use Calibre metadata directly (skip EPUB parsing for speed)
-                            epub_meta = {
-                                "epub_title": cal_book.title,
-                                "epub_authors": cal_book.authors,
-                                "epub_publisher": cal_book.publisher,
-                                "epub_description": cal_book.description,
-                                "epub_published_date": cal_book.published_date,
-                                "epub_isbn": cal_book.isbn,
-                                "epub_series": cal_book.series,
-                                "epub_series_index": cal_book.series_index,
-                                "epub_tags": cal_book.tags,
-                            }
-
                             cover_dest = None
                             if cal_book.cover_path and os.path.exists(
                                 cal_book.cover_path
@@ -499,7 +500,6 @@ async def sync_calibre_library(
                                 if copied:
                                     cover_dest = new_cover = dest
 
-                            calibre_added = _parse_calibre_timestamp(cal_book.added_at)
                             epub_mtime = datetime.fromtimestamp(
                                 os.path.getmtime(cal_book.epub_path), tz=UTC
                             )
@@ -511,13 +511,12 @@ async def sync_calibre_library(
                                 format="epub",
                                 cover_path=cover_dest,
                                 calibre_id=cal_book.calibre_id,
-                                calibre_added_at=calibre_added,
                                 epub_mtime=epub_mtime,
                                 partial_md5=await asyncio.to_thread(
                                     compute_partial_md5, cal_book.epub_path
                                 ),
                                 added_by=admin_user_id,
-                                **epub_meta,
+                                **metadata,
                             )
                             db.add(book)
 
