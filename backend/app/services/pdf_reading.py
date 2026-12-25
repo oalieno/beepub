@@ -15,14 +15,17 @@ So the reader is given a copy that shows the same and is laid out for it:
   PDF starts.
 
 The book's file itself is never touched. The copy is made when a PDF is
-first read, and can be made again.
+read, and goes when it has not been for a week: making it again takes a
+second or two.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
+import time
 import uuid
 import zlib
 from pathlib import Path
@@ -33,6 +36,8 @@ logger = logging.getLogger(__name__)
 
 _TIME_LIMIT = 120  # seconds; a large book takes three
 _RECORDS_PER_STREAM = 200
+_DAY = 24 * 3600
+_KEPT_UNREAD = 7 * _DAY
 
 
 def make_reading_copy(pdf_path: str, out_path: str) -> None:
@@ -49,6 +54,23 @@ def make_reading_copy(pdf_path: str, out_path: str) -> None:
         unfinished.replace(out)
     finally:
         unfinished.unlink(missing_ok=True)
+
+
+def mark_read(path: str) -> None:
+    """The copy is in use: its file's date says when it last was, to the
+    day."""
+    if time.time() - os.path.getmtime(path) > _DAY:
+        os.utime(path)
+
+
+def remove_unread_copies(directory: str) -> int:
+    """Delete the copies nobody has read from for a week."""
+    removed = 0
+    for path in Path(directory).glob("*.reading.pdf*"):
+        if time.time() - path.stat().st_mtime > _KEPT_UNREAD:
+            path.unlink(missing_ok=True)
+            removed += 1
+    return removed
 
 
 def _run(pdf_path: str, out_path: str) -> str | None:
@@ -81,6 +103,8 @@ def convert(pdf_path: str, out_path: str) -> None:
             object_stream_mode=pikepdf.ObjectStreamMode.generate,
             # (As it was: a file that may not be printed stays one.)
             encryption=pdf.is_encrypted,
+            # (Made again it is the same file, for whoever has read part of it.)
+            deterministic_id=not pdf.is_encrypted,
         )
         encrypted = pdf.is_encrypted
     # (What is in an encrypted file cannot be written over in the clear.)

@@ -65,6 +65,7 @@ celery.conf.update(
         "app.tasks.calibre_sync",
         "app.tasks.digests",
         "app.tasks.covers",
+        "app.tasks.reading_copies",
     ],
     beat_schedule={
         "calibre-auto-sync": {
@@ -76,6 +77,10 @@ celery.conf.update(
             # Auto-starts the "digest" bulk job when books lack digests
             # and no run is in flight; a no-op otherwise.
             "schedule": 600.0,
+        },
+        "unread-reading-copies": {
+            "task": "app.tasks.reading_copies.remove_unread",
+            "schedule": 6 * 3600.0,
         },
     },
     task_routes={

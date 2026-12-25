@@ -2,6 +2,8 @@
 little of it has to be fetched."""
 
 import io
+import os
+import time
 
 import pikepdf
 import pypdfium2
@@ -9,7 +11,11 @@ import pytest
 from pikepdf import Array, Dictionary, Name
 
 from app.services import pdf_reading
-from app.services.pdf_reading import make_reading_copy
+from app.services.pdf_reading import (
+    make_reading_copy,
+    mark_read,
+    remove_unread_copies,
+)
 from tests.factories.pdf import PdfPage, build_pdf
 
 
@@ -137,3 +143,30 @@ def test_one_that_cannot_be_made_is_empty(tmp_path, data):
 def test_one_that_takes_too_long_is_empty(tmp_path, monkeypatch):
     monkeypatch.setattr(pdf_reading, "_TIME_LIMIT", 0.01)
     assert _copy(tmp_path, build_pdf()) == b""
+
+
+def test_made_again_it_is_the_same_file(tmp_path):
+    data = build_pdf([PdfPage(["One"]), PdfPage(["Two"])])
+    first = _copy(tmp_path, data)
+    (tmp_path / "book.reading.pdf").unlink()
+    assert _copy(tmp_path, data) == first
+
+
+def test_copies_nobody_reads_go(tmp_path):
+    day = 24 * 3600
+    ages = {"old": 8 * day, "read": 8 * day, "new": 2 * day}
+    for name, age in ages.items():
+        path = tmp_path / f"{name}.reading.pdf"
+        path.write_bytes(b"%PDF")
+        os.utime(path, (time.time() - age,) * 2)
+    book = tmp_path / "old.pdf"
+    book.write_bytes(b"%PDF")
+    os.utime(book, (0, 0))
+
+    mark_read(str(tmp_path / "read.reading.pdf"))
+    assert remove_unread_copies(str(tmp_path)) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "new.reading.pdf",
+        "old.pdf",
+        "read.reading.pdf",
+    ]

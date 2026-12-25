@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.book import Book
 from app.models.book_text import BookTextChunk
 from app.services.pdf_pages import make_page_epub
-from app.services.pdf_reading import make_reading_copy
+from app.services.pdf_reading import make_reading_copy, mark_read
 from app.services.storage import get_page_epub_path, get_reading_pdf_path
 
 
@@ -60,6 +60,7 @@ async def reading_pdf(book: Book) -> str:
     path = get_reading_pdf_path(book.id)
     if not os.path.exists(path):
         await asyncio.to_thread(make_reading_copy, book.file_path, path)
+    mark_read(path)
     return path if os.path.getsize(path) else book.file_path
 
 
