@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ADMIN_STATE, LIBRARY_NAME } from "./helpers";
+import { ADMIN_STATE, LIBRARY_NAME, unrouteAfterEach } from "./helpers";
 
 /**
  * A book's tags are one list: automatic until edited, the owner's from
@@ -10,6 +10,7 @@ import { ADMIN_STATE, LIBRARY_NAME } from "./helpers";
  */
 
 test.use({ storageState: ADMIN_STATE });
+unrouteAfterEach();
 
 const TITLE = "E2E 標籤歸誰";
 

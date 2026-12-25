@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN_STATE } from "./helpers";
+import { ADMIN_STATE, unrouteAfterEach } from "./helpers";
 import {
   NINE_CHAPTERS_BOOK,
   PLATES_BOOK,
@@ -18,6 +18,7 @@ import {
 
 test.use({ storageState: ADMIN_STATE });
 test.setTimeout(120_000);
+unrouteAfterEach();
 
 declare global {
   interface Window {

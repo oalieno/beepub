@@ -5,7 +5,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
-import { ADMIN_STATE } from "./helpers";
+import { ADMIN_STATE, unrouteAfterEach } from "./helpers";
 import {
   NINE_CHAPTERS_BOOK,
   capWeightsAtFirst,
@@ -41,6 +41,7 @@ import {
 
 test.use({ storageState: ADMIN_STATE, ...iphone });
 test.setTimeout(90_000);
+unrouteAfterEach();
 
 const CONTENT = "**/api/books/*/content/**";
 const MB = 1024 * 1024;

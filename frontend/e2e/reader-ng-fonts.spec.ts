@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ADMIN_STATE } from "./helpers";
+import { ADMIN_STATE, unrouteAfterEach } from "./helpers";
 import {
   NINE_CHAPTERS_BOOK,
   NOTES_BOOK,
@@ -18,6 +18,7 @@ import {
 
 test.use({ storageState: ADMIN_STATE });
 test.setTimeout(120_000);
+unrouteAfterEach();
 
 /** The page's font list, the served faces that have loaded in it, and
  *  what is stored. */

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
-import { ADMIN_STATE, transferPanel } from "./helpers";
+import { ADMIN_STATE, transferPanel, unrouteAfterEach } from "./helpers";
 import {
   ANCHOR_BOOK,
   CHAPTERS_BOOK,
@@ -20,6 +20,7 @@ import {
  */
 
 test.use({ storageState: ADMIN_STATE });
+unrouteAfterEach();
 
 test.beforeEach(async ({ page, baseURL }) => {
   await page.addInitScript(

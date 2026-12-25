@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { test, expect, type APIRequestContext } from "@playwright/test";
-import { ADMIN, ADMIN_STATE } from "./helpers";
+import { ADMIN, ADMIN_STATE, unrouteAfterEach } from "./helpers";
 import {
   KITE_BOOK,
   openComic,
@@ -20,6 +20,7 @@ import {
 
 test.use({ storageState: ADMIN_STATE });
 test.setTimeout(90_000);
+unrouteAfterEach();
 
 /** KOReader's partial md5 (services/partial_md5.py on the server): 1 KiB
  *  samples at 1024 << 2i for i = -1..10, the i = -1 step wrapping to 0. */
