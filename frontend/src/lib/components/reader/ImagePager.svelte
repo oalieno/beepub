@@ -9,7 +9,8 @@
    * XHTML out: the book's pages are read as a list of images and drawn
    * straight into <img> elements, so a page is one picture fitted to the
    * screen, two pictures side by side on a wide screen, or every picture
-   * stacked in a vertical scroll for webtoons.
+   * stacked in a vertical scroll for webtoons. A PDF comes here too: its
+   * pages are pictures drawn as they are needed (reader/pdf.ts).
    *
    * Position is the page: the stored CFI is the page's body, the same shape
    * the current reader restores from, and the percentage is the page's
@@ -22,11 +23,12 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { Book, NavInput, TocItem } from "#lib/reader/core.ts";
   import type { BookLoader } from "#lib/reader/loaders/types.ts";
-  import { PageImageCache } from "#lib/reader/page-images.ts";
+  import { PageImageCache, type PageImages } from "#lib/reader/page-images.ts";
   import {
     buildSpreads,
     displayOrder,
     halves,
+    isWide,
     pageFromPercent,
     pagePercent,
     readPages,
@@ -36,6 +38,13 @@
     type PagerMode,
     type PagerTurn,
   } from "#lib/reader/pages.ts";
+  import {
+    PageNotWanted,
+    pageNumber,
+    PdfPageImages,
+    release,
+    type Size,
+  } from "#lib/reader/pdf.ts";
   import {
     PageCurl,
     type CurlDirection,
@@ -64,6 +73,7 @@
     book,
     loader,
     pages: prepared = null,
+    pdf = null,
     initialCfi = null,
     darkMode = false,
     mode = "single",
@@ -94,6 +104,8 @@
     /** The page list when the caller already read it (the image-book
      *  fallback claim); null reads it here. */
     pages?: PageEntry[] | null;
+    /** The PDF the pages are drawn from (its path in the book). */
+    pdf?: string | null;
     initialCfi?: string | null;
     darkMode?: boolean;
     mode?: PagerMode;
@@ -145,6 +157,8 @@
   const DOUBLE_TAP_MS = 300;
   const MAX_SCALE = 5;
   const ZOOM_STEP = 2.5;
+  /** The vertical strip's widest. */
+  const STRIP_WIDTH = 900;
 
   let pages = $state<PageEntry[]>([]);
   let pageIndex = $state(0);
@@ -156,7 +170,7 @@
   let failed = $state<Record<number, boolean>>({});
   let pageEls: Record<number, HTMLElement> = {};
   let tocEntries: TocEntry[] = [];
-  let cache: PageImageCache | null = null;
+  let cache: PageImages | null = null;
   let destroyed = false;
   let restoring = false;
   let started = $state(false);
@@ -437,14 +451,50 @@
   // ---------------------------------------------------------------- images
 
   async function loadImage(page: PageEntry) {
-    if (!cache || !page.image || urls[page.index] || failed[page.index]) return;
+    if (!cache || !page.image) return;
+    // (A PDF's page is asked for each time: the one there may be drawn for
+    // another size, and one that failed may be there now.)
+    if (pdf) delete failed[page.index];
+    else if (urls[page.index] || failed[page.index]) return;
     try {
       const url = await cache.get(page.image);
       if (destroyed) return;
       urls[page.index] = url;
-    } catch {
-      if (!destroyed) failed[page.index] = true;
+    } catch (e) {
+      if (!destroyed && !(e instanceof PageNotWanted))
+        failed[page.index] = true;
     }
+  }
+
+  /** The room a page has on screen, in device pixels: a PDF's page is
+   *  drawn to fit it. (Not enlarged: see the detail below.) */
+  function roomFor(page: PageEntry): Size {
+    const width = containerWidth - 2 * padding;
+    const height = containerHeight - 2 * padding;
+    const room = {
+      single: { width, height },
+      double: { width: isWide(page) ? width : width / 2, height },
+      horizontal: { width: Infinity, height },
+      vertical: {
+        width: Math.min(STRIP_WIDTH, containerWidth) - 2 * padding,
+        height: Infinity,
+      },
+      webtoon: { width, height: Infinity },
+    }[mode];
+    return {
+      width: Math.max(1, room.width * devicePixelRatio),
+      height: Math.max(1, room.height * devicePixelRatio),
+    };
+  }
+
+  function roomForPath(path: string): Size {
+    return roomFor(pages[pageNumber(path) - 1]);
+  }
+
+  function handlePictureChange(path: string, url: string | null) {
+    const index = pageNumber(path) - 1;
+    if (!url) delete urls[index];
+    else if (urls[index]) urls[index] = url;
   }
 
   /** A revoked or broken object URL: drop it so the next look reloads. */
@@ -453,9 +503,15 @@
     void loadImage(page);
   }
 
+  /** The room for the pages changed: a PDF's are drawn again. */
+  function trackRoom() {
+    if (pdf) void [mode, padding, containerWidth, containerHeight];
+  }
+
   // Paged: the pages on screen, then the neighbours either side.
   $effect(() => {
     if (flow !== "paged" || !started) return;
+    trackRoom();
     const wanted = [...current];
     for (const p of wanted) void loadImage(p);
     const ahead = spreads[spreadIndex + 1] ?? [];
@@ -466,27 +522,125 @@
 
   // Scroll: pages near the viewport, tracked by an IntersectionObserver.
   let observer: IntersectionObserver | null = null;
+  /** The pages near the viewport. */
+  const near = new Set<number>();
   $effect(() => {
     if (!continuous || !started || !scroller) return;
     const root = scroller;
     const io = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
           const index = Number((entry.target as HTMLElement).dataset.page);
+          if (!entry.isIntersecting) {
+            near.delete(index);
+            continue;
+          }
+          near.add(index);
           const page = pageAt(index);
-          if (page) void loadImage(page);
+          if (page && !pdf) void loadImage(page);
         }
+        if (pdf) drawNear();
       },
-      { root, rootMargin: "150% 0px" },
+      { root, rootMargin: horizontal ? "0px 150%" : "150% 0px" },
     );
     observer = io;
     for (const el of Object.values(pageEls)) io.observe(el);
     return () => {
       io.disconnect();
       observer = null;
+      near.clear();
     };
   });
+
+  /** A PDF's pages near the viewport, the nearest first; those that have
+   *  left are not drawn any more. */
+  function drawNear() {
+    const from = pageIndex;
+    const byDistance = [...near].sort(
+      (a, b) => Math.abs(a - from) - Math.abs(b - from),
+    );
+    for (const index of byDistance) void loadImage(pages[index]);
+    cache?.prefetch([]);
+  }
+  $effect(() => {
+    if (!pdf || !continuous || !started) return;
+    trackRoom();
+    untrack(drawNear);
+  });
+
+  // The pages of a PDF, enlarged: once the gesture rests, what is on
+  // screen is drawn as large as it is shown and laid over the picture,
+  // until something moves.
+  const DETAIL_REST_MS = 200;
+  let detailHost = $state<HTMLDivElement | null>(null);
+  $effect(() => {
+    const host = detailHost;
+    void [tx, ty, containerWidth, containerHeight, padding];
+    if (!host || scale === 1 || !current.every((p) => urls[p.index])) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      for (const page of untrack(() => current))
+        void drawDetail(page, host, abort.signal);
+    }, DETAIL_REST_MS);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+      for (const canvas of host.querySelectorAll("canvas")) release(canvas);
+      host.replaceChildren();
+    };
+  });
+
+  async function drawDetail(
+    page: PageEntry,
+    host: HTMLElement,
+    signal: AbortSignal,
+  ) {
+    const img = pageImage(page);
+    if (!(cache instanceof PdfPageImages) || !page.image || !img) return;
+    // Where the picture is on screen, inside its box, in device pixels.
+    const dpr = devicePixelRatio;
+    const origin = host.getBoundingClientRect();
+    const box = img.getBoundingClientRect();
+    const whole = Math.min(
+      box.width / img.naturalWidth,
+      box.height / img.naturalHeight,
+    );
+    const width = img.naturalWidth * whole * dpr;
+    const height = img.naturalHeight * whole * dpr;
+    const left = (box.left - origin.left) * dpr + (box.width * dpr - width) / 2;
+    const top = (box.top - origin.top) * dpr + (box.height * dpr - height) / 2;
+    // The part of it that shows, on whole pixels.
+    const x = Math.max(0, Math.floor(left));
+    const y = Math.max(0, Math.floor(top));
+    const part = {
+      x: x - left,
+      y: y - top,
+      width: Math.floor(Math.min(origin.width * dpr, left + width)) - x,
+      height: Math.floor(Math.min(origin.height * dpr, top + height)) - y,
+    };
+    if (part.width < 1 || part.height < 1) return;
+    try {
+      const canvas = await cache.drawPart(page.image, width, part, signal);
+      Object.assign(canvas.style, {
+        position: "absolute",
+        left: `${x / dpr}px`,
+        top: `${y / dpr}px`,
+        width: `${part.width / dpr}px`,
+        height: `${part.height / dpr}px`,
+      });
+      host.append(canvas);
+    } catch {
+      // The picture stays as it is.
+    }
+  }
+
+  function pageImage(page: PageEntry): HTMLImageElement | null {
+    return (
+      container?.querySelector<HTMLImageElement>(
+        `[data-page="${page.index}"] img`,
+      ) ?? null
+    );
+  }
 
   function registerPage(el: HTMLElement, index: number) {
     pageEls[index] = el;
@@ -494,6 +648,7 @@
     return {
       destroy() {
         observer?.unobserve(el);
+        near.delete(index);
         delete pageEls[index];
       },
     };
@@ -1473,11 +1628,15 @@
     resizeObserver = ro;
     containerWidth = el.clientWidth;
     containerHeight = el.clientHeight;
-    cache = new PageImageCache(loader, 32);
+    cache = pdf
+      ? new PdfPageImages(loader, pdf, roomForPath, handlePictureChange)
+      : new PageImageCache(loader, 32);
     try {
       const [list, saved] = await Promise.all([
         prepared ?? readPages(book, loader),
         loadSaved(),
+        // (A PDF that cannot be read at all is said here, not page by page.)
+        cache instanceof PdfPageImages && cache.open(),
       ]);
       if (destroyed) return;
       if (!list.length) throw new Error("The book has no pages");
@@ -1666,15 +1825,19 @@
             ? "flex h-full w-max flex-row gap-2"
             : mode === "webtoon"
               ? "flex w-full flex-col"
-              : "mx-auto flex w-full max-w-[900px] flex-col gap-2"}
+              : "mx-auto flex w-full flex-col gap-2"}
           style={horizontal
             ? `padding: ${padding}px 0;`
-            : `padding: 0 ${padding}px;`}
+            : `padding: 0 ${padding}px; max-width: ${mode === "webtoon" ? "none" : `${STRIP_WIDTH}px`};`}
         >
           {#each pages as page (page.index)}
+            <!-- (A PDF may have a thousand pages: what is far away is left
+                 out of the browser's work, its spinner above all.) -->
             <div
               class="relative {horizontal ? 'h-full shrink-0' : 'w-full'}"
-              style="aspect-ratio: {aspectRatio(page)};"
+              style="aspect-ratio: {aspectRatio(page)}; content-visibility: {pdf
+                ? 'auto'
+                : 'visible'};"
               data-page={page.index}
               use:registerPage={page.index}
             >
@@ -1766,6 +1929,13 @@
       data-testid="pager-curl"
       hidden
     ></div>
+    {#if pdf}
+      <div
+        bind:this={detailHost}
+        class="pointer-events-none absolute inset-0"
+        data-testid="pager-detail"
+      ></div>
+    {/if}
   {/if}
 </div>
 

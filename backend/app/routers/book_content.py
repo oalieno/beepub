@@ -26,11 +26,12 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
+from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user, require_admin
 from app.models.book import Book
@@ -48,7 +49,10 @@ from app.services.access import (
 )
 from app.services.background import enqueue_after_commit
 from app.services.book_files import (
+    contents_epub,
+    file_type,
     invalidate_derived_text,
+    reading_pdf,
     require_book_file,
 )
 from app.services.epub_pages import read_page_manifest
@@ -57,6 +61,7 @@ from app.services.ingest import (
     require_upload_permission,
 )
 from app.services.partial_md5 import compute_partial_md5
+from app.services.pdf_pages import PDF_ENTRY, PdfError, device_copy
 from app.services.storage import (
     MAX_COVER_DOWNLOAD_SIZE,
     cover_thumbnail_path,
@@ -96,12 +101,54 @@ async def get_book_file(
         raise errors.FILE_NOT_FOUND()
     # Set filename for browser download
     title = book.title or book.epub_title or "book"
-    filename = f"{title}.epub"
+    media_type, extension = file_type(book)
     return FileResponse(
         book.file_path,
-        media_type="application/epub+zip",
-        filename=filename,
+        media_type=media_type,
+        filename=f"{title}{extension}",
     )
+
+
+@router.get("/{book_id}/offline")
+async def get_book_offline(
+    book_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """The book in the one file the reader opens without a server: for a
+    PDF its page EPUB with the PDF inside, for any other book its file."""
+    if current_user.role != UserRole.admin and not current_user.can_download:
+        raise errors.DOWNLOAD_PERMISSION_REQUIRED()
+    book = await get_accessible_book(book_id, current_user, db)
+    require_book_file(book)
+    if not os.path.exists(book.file_path):
+        raise errors.FILE_NOT_FOUND()
+    epub = "application/epub+zip"
+    if book.format != "pdf":
+        return FileResponse(book.file_path, media_type=epub)
+    copy = await asyncio.to_thread(
+        device_copy, book.file_path, await _contents(book), settings.books_dir
+    )
+    size = copy.seek(0, os.SEEK_END)
+    copy.seek(0)
+
+    def chunks():
+        with copy:
+            while chunk := copy.read(1024 * 1024):
+                yield chunk
+
+    return StreamingResponse(
+        chunks(), media_type=epub, headers={"Content-Length": str(size)}
+    )
+
+
+async def _contents(book: Book) -> str:
+    """``contents_epub``, for a request: a PDF that no longer opens is an
+    answer and not a server error."""
+    try:
+        return await contents_epub(book)
+    except PdfError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 async def _convertible_book(book_id: uuid.UUID, user: User, db: AsyncSession) -> Book:
@@ -109,6 +156,8 @@ async def _convertible_book(book_id: uuid.UUID, user: User, db: AsyncSession) ->
     book = await get_accessible_book(book_id, user, db)
     if book.is_image_book or not book.file_path or not os.path.exists(book.file_path):
         raise HTTPException(status_code=409, detail="This book has no text to convert")
+    if book.format == "pdf":
+        raise HTTPException(status_code=409, detail="A PDF cannot be converted")
     # A Calibre library's files are Calibre's: never rewritten here.
     if book.calibre_id is not None:
         raise HTTPException(
@@ -266,13 +315,6 @@ async def get_book_content(
     if not os.path.exists(book.file_path):
         raise errors.FILE_NOT_FOUND()
 
-    # ETag based on EPUB mtime + path. When Calibre rewrites the EPUB
-    # (cover/xhtml edits), mtime advances and the ETag changes, so the
-    # browser's cached copy is invalidated naturally.
-    epub_mtime = int(os.path.getmtime(book.file_path))
-    # (A checksum, not hash(): that one differs in every process, and
-    # a restart would make every reader fetch its chapters again.)
-    etag = f'"{epub_mtime:x}-{zlib.crc32(path.encode()):x}"'
     # A book's own files are another author's, served from this site's
     # address. Opened by their URL they must not become a page of the
     # site: one that runs scripts would run them as the reader signed in.
@@ -280,11 +322,25 @@ async def get_book_content(
     # without the site's origin; the reader, which fetches them and shows
     # them in its own frames, is not affected.
     headers = {
-        "ETag": etag,
         "Cache-Control": "private, max-age=86400, must-revalidate",
         "Content-Security-Policy": "sandbox",
         "X-Content-Type-Options": "nosniff",
     }
+    if book.format == "pdf" and path == PDF_ENTRY:
+        # In parts, as the reader asks for them.
+        return FileResponse(
+            await reading_pdf(book), media_type="application/pdf", headers=headers
+        )
+
+    contents = await _contents(book)
+    # ETag based on EPUB mtime + path. When Calibre rewrites the EPUB
+    # (cover/xhtml edits), mtime advances and the ETag changes, so the
+    # browser's cached copy is invalidated naturally.
+    epub_mtime = int(os.path.getmtime(contents))
+    # (A checksum, not hash(): that one differs in every process, and
+    # a restart would make every reader fetch its chapters again.)
+    etag = f'"{epub_mtime:x}-{zlib.crc32(path.encode()):x}"'
+    headers["ETag"] = etag
 
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
@@ -293,7 +349,7 @@ async def get_book_content(
         # Zip decompression + regex rewrite are blocking CPU/disk work and
         # this endpoint fires on every chapter turn — keep it off the event
         # loop so concurrent readers don't serialize behind each other.
-        data = await asyncio.to_thread(_read_epub_entry, book.file_path, path)
+        data = await asyncio.to_thread(_read_epub_entry, contents, path)
     except KeyError:
         raise errors.PATH_NOT_IN_EPUB() from None
     content_type, _ = mimetypes.guess_type(path)
@@ -348,10 +404,11 @@ async def list_epub_images(
     require_book_file(book)
     if not os.path.exists(book.file_path):
         raise errors.FILE_NOT_FOUND()
+    contents = await _contents(book)
     image_exts = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 
     def scan() -> list[dict]:
-        with zipfile.ZipFile(book.file_path, "r") as zf:
+        with zipfile.ZipFile(contents, "r") as zf:
             return [
                 {"path": name, "name": os.path.basename(name)}
                 for name in sorted(zf.namelist())
@@ -377,7 +434,8 @@ async def get_book_pages(
     if not os.path.exists(book.file_path):
         raise errors.FILE_NOT_FOUND()
 
-    epub_mtime = int(os.path.getmtime(book.file_path))
+    contents = await _contents(book)
+    epub_mtime = int(os.path.getmtime(contents))
     etag = f'"{epub_mtime:x}-pages"'
     headers = {
         "ETag": etag,
@@ -386,7 +444,7 @@ async def get_book_pages(
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     try:
-        manifest = await asyncio.to_thread(read_page_manifest, book.file_path)
+        manifest = await asyncio.to_thread(read_page_manifest, contents)
     except Exception:
         raise HTTPException(
             status_code=422, detail="Could not read the EPUB spine"

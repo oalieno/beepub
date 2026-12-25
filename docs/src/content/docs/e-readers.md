@@ -28,8 +28,8 @@ About the contents of the catalog:
 
 - It lists the libraries the account can access. Physical books are not
   included.
-- Every download is an EPUB. For books uploaded as MOBI, AZW3, TXT or CBZ, it is
-  the EPUB BeePub made from them.
+- Downloads are EPUB files, or PDF for books that are PDFs. For books uploaded in
+  another format, such as MOBI or CBZ, it is the EPUB BeePub made from them.
 - Downloading needs the **Download EPUBs** permission. It is on by default, and
   an admin can change it under **Admin → Users**.
 
@@ -82,7 +82,8 @@ import their books into a library:
    books to import.
 
 Everyone on the server can browse these catalogs. Importing needs the **Upload
-EPUBs** permission. EPUB, MOBI, AZW3, CBZ and TXT files can be imported.
+EPUBs** permission. The formats are the same as for uploads: EPUB, PDF, MOBI,
+AZW3, FB2, TXT, CBZ, CBR and CB7.
 
 If the server can be reached from the internet, turn on **Block catalogs on the
 private network** under **Admin → Settings**, so that a catalog cannot reach

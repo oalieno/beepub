@@ -16,15 +16,16 @@ describe("UPLOAD_EXTENSIONS", () => {
 });
 
 describe("isConvertedFormat", () => {
-  it("is every upload format but EPUB", () => {
+  it("is every upload format but EPUB and PDF", () => {
     expect(UPLOAD_FORMATS.filter((f) => !isConvertedFormat(f))).toEqual([
       "epub",
+      "pdf",
     ]);
   });
 
   it("is not a paper book, nor a format the server does not take", () => {
     expect(isConvertedFormat("physical")).toBe(false);
-    expect(isConvertedFormat("pdf")).toBe(false);
+    expect(isConvertedFormat("docx")).toBe(false);
     expect(isConvertedFormat("")).toBe(false);
   });
 });

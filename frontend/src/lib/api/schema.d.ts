@@ -1374,6 +1374,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/books/{book_id}/offline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Book Offline
+         * @description The book in the one file the reader opens without a server: for a
+         *     PDF its page EPUB with the PDF inside, for any other book its file.
+         */
+        get: operations["get_book_offline_api_books__book_id__offline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/books/{book_id}/original": {
         parameters: {
             query?: never;
@@ -1384,7 +1405,7 @@ export interface paths {
         /**
          * Get Book Original
          * @description The file as it was uploaded, for books converted at ingest
-         *     (format mobi/azw3/txt/cbz/cbr/cb7). /file stays the EPUB everything
+         *     (format mobi/azw3/fb2/txt/cbz/cbr/cb7). /file stays the EPUB everything
          *     else reads.
          */
         get: operations["get_book_original_api_books__book_id__original_get"];
@@ -7612,6 +7633,39 @@ export interface operations {
                 "application/json": components["schemas"]["NotesUpdate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_book_offline_api_books__book_id__offline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: string;
+            };
+            cookie?: {
+                token?: string | null;
+            };
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

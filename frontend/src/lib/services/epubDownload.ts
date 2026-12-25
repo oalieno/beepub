@@ -44,7 +44,7 @@ async function deleteTempQuiet(path: string): Promise<void> {
 }
 
 /**
- * Download an EPUB to a temp file and hand it straight to the OS share
+ * Download a book's file to a temp file and hand it straight to the OS share
  * sheet — "download to the phone": save to Files, AirDrop, open in
  * another reader app. No local-library involvement; the temp copy is
  * deleted once the sheet closes. Rejects when the user dismisses the
@@ -55,9 +55,10 @@ export async function downloadEpubToDevice(options: {
   headers: Record<string, string>;
   /** Names the shared file — receiving apps surface the filename. */
   title: string;
+  extension: "epub" | "pdf";
   onProgress?: (pct: number | null) => void;
 }): Promise<void> {
-  const sharePath = `epub-share/${sanitizeFilename(options.title)}.epub`;
+  const sharePath = `epub-share/${sanitizeFilename(options.title)}.${options.extension}`;
   const listener = await Filesystem.addListener("progress", (status) => {
     if (status.url !== options.url) return;
     options.onProgress?.(

@@ -3,7 +3,8 @@ digit (Kindle files carry a random 10-digit uid)."""
 
 import pytest
 
-from app.services.epub_parser import is_valid_isbn, parse_epub_metadata
+from app.services.epub_parser import parse_epub_metadata
+from app.services.isbn import is_valid_isbn
 from tests.factories.epub import build_epub
 
 

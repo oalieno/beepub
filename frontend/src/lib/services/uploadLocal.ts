@@ -9,6 +9,7 @@ import { sanitizeFilename } from "#lib/services/epubDownload.ts";
 import {
   getLocalBookLinks,
   listLocalBooks,
+  pdfInside,
   readLocalBookBytes,
   setLocalBookLink,
   type LocalBookEntry,
@@ -37,9 +38,11 @@ export async function uploadLocalBook(
   if (!serverId) {
     const bytes = await readLocalBookBytes(entry.id);
     if (!bytes) throw new Error(`Local book file missing: ${entry.id}`);
-    const file = new File([bytes], `${sanitizeFilename(entry.title)}.epub`, {
-      type: "application/epub+zip",
-    });
+    const name = sanitizeFilename(entry.title);
+    const pdf = entry.format === "pdf" ? await pdfInside(bytes) : null;
+    const file = pdf
+      ? new File([pdf], `${name}.pdf`, { type: "application/pdf" })
+      : new File([bytes], `${name}.epub`, { type: "application/epub+zip" });
     serverId = (await booksApi.upload(file, libraryId)).id;
     outcome = "uploaded";
   }

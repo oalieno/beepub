@@ -16,17 +16,18 @@ const ASSETS = [
 ];
 const ASSET_SET = new Set(ASSETS);
 
-/** Built files carry a hash of their content in their name: one that an
- *  older version cached is the same file. */
-const IMMUTABLE = "/_app/immutable/";
+/** Built files carry a hash of their content in their name, and pdf.js's
+ *  its version in their path: one that an older version cached is the same
+ *  file. */
+const IMMUTABLE = /^\/(_app\/immutable|pdfjs)\//;
 
 /*
  * What is fetched ahead, when the worker installs: the app's shell. Not
- * the typefaces — some 330 slices, 15 MB, of which a page uses a handful:
- * those are cached when they are first asked for (the fetch handler
- * below), which keeps what a reader has actually used available offline.
+ * the typefaces — some 330 slices, 15 MB, of which a page uses a handful —
+ * nor what only a PDF needs: those are cached when they are first asked
+ * for (the fetch handler below), which keeps what a reader has actually used available offline.
  */
-const ON_FIRST_USE = /\.woff2?$/;
+const ON_FIRST_USE = /\.woff2?$|^\/pdfjs\//;
 const AHEAD = ASSETS.filter((path) => !ON_FIRST_USE.test(path));
 
 /** A new version's cache starts from what the older ones hold of the
@@ -38,7 +39,7 @@ async function fill(cache: Cache) {
     const old = await caches.open(name);
     for (const request of await old.keys()) {
       const { pathname } = new URL(request.url);
-      if (!pathname.startsWith(IMMUTABLE) || !ASSET_SET.has(pathname)) continue;
+      if (!IMMUTABLE.test(pathname) || !ASSET_SET.has(pathname)) continue;
       const response = await old.match(request);
       if (response) await cache.put(request, response);
     }

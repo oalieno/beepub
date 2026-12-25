@@ -108,15 +108,24 @@ async def paths_in_use() -> set[str]:
     from app.database import AsyncSessionLocal
     from app.models.book import Book
     from app.models.illustration import Illustration
+    from app.services.book_files import made_from_pdf
     from app.services.storage import cover_thumbnail_path
 
     used: set[str] = set()
     async with AsyncSessionLocal() as db:
         rows = await db.execute(
-            select(Book.file_path, Book.original_path, Book.cover_path)
+            select(
+                Book.id,
+                Book.format,
+                Book.file_path,
+                Book.original_path,
+                Book.cover_path,
+            )
         )
-        for file_path, original_path, cover_path in rows:
+        for book_id, book_format, file_path, original_path, cover_path in rows:
             used.update(p for p in (file_path, original_path, cover_path) if p)
+            if book_format == "pdf":
+                used.update(made_from_pdf(book_id))
             if cover_path:
                 used.add(cover_thumbnail_path(cover_path))
         used.update((await db.execute(select(Illustration.image_path))).scalars())

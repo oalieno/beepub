@@ -196,9 +196,13 @@ function payloadFrom(
   return {
     document: entry.digest,
     // Chapter-start synthesis when no paragraph xpointer was computable —
-    // the same fallback the server-side bridge serves.
+    // the same fallback the server-side bridge serves. (KOReader names a
+    // place in a PDF by its page number.)
     progress:
-      state.xpointer ?? `/body/DocFragment[${state.sectionIndex + 1}]/body`,
+      entry.format === "pdf"
+        ? String(state.sectionIndex + 1)
+        : (state.xpointer ??
+          `/body/DocFragment[${state.sectionIndex + 1}]/body`),
     percentage: Math.round(totalProgression * 10_000) / 10_000,
     device: DEVICE_NAME,
     device_id: account.deviceId,
@@ -206,14 +210,20 @@ function payloadFrom(
 }
 
 function toDevicePosition(remote: KosyncProgressRecord): DevicePosition {
+  // A page number, from 1: the book is a PDF.
+  const page = /^\d+$/.test(remote.progress ?? "")
+    ? Number(remote.progress)
+    : null;
   return {
     // Wire scale is 0..1; the marker convention is 0..100.
     percentage: remote.percentage * 100,
     device: remote.device,
-    sectionIndex: remote.progress
-      ? (parseKosyncXpointer(remote.progress)?.sectionIndex ?? null)
-      : null,
-    xpointer: remote.progress,
+    sectionIndex: page
+      ? page - 1
+      : remote.progress
+        ? (parseKosyncXpointer(remote.progress)?.sectionIndex ?? null)
+        : null,
+    xpointer: page ? null : remote.progress,
   };
 }
 

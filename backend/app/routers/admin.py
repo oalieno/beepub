@@ -30,7 +30,7 @@ from app.services.auth import (
     hash_password,
 )
 from app.services.calibre import (
-    _count_calibre_epubs,
+    _count_calibre_books,
     copy_in_progress,
     copy_preview,
     get_sync_status,
@@ -543,10 +543,10 @@ async def get_calibre_library_status(
         )
     ).scalar()
 
-    # Count Calibre EPUB books (lightweight count query, not full read)
+    # Count Calibre's books (lightweight count query, not full read)
     try:
         db_path = os.path.join(library.calibre_path, "metadata.db")
-        calibre_count = await asyncio.to_thread(_count_calibre_epubs, db_path)
+        calibre_count = await asyncio.to_thread(_count_calibre_books, db_path)
     except Exception:
         calibre_count = None
 

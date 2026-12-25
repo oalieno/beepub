@@ -14,6 +14,16 @@ export interface BookLoader {
    *  typed by the manifest media type, so the loader's own type may be
    *  empty. */
   loadBlob(href: string): Promise<Blob>;
+  /** Part of an entry, from `begin` up to `end` (not included), and the
+   *  whole entry's size: for a PDF, of which pdf.js reads only what a page
+   *  needs. A server that knows no ranges answers with all from `begin`.
+   *  The bytes are the caller's own, to keep or give away. Rejects when
+   *  they cannot be had. */
+  loadRange(
+    href: string,
+    begin: number,
+    end: number,
+  ): Promise<{ bytes: Uint8Array<ArrayBuffer>; size: number }>;
   /** Uncompressed byte size, 0 when unknown. BeePub's progress uses spine
    *  text weights, not byte sizes, so nothing downstream depends on it. */
   getSize(href: string): number;

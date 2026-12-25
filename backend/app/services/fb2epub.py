@@ -31,7 +31,7 @@ from xml.sax.saxutils import escape, quoteattr
 from lxml import etree
 from PIL import Image
 
-from app.services.epub_parser import is_valid_isbn
+from app.services.isbn import is_valid_isbn
 
 
 class Fb2Error(ValueError):

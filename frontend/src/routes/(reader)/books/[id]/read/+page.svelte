@@ -81,9 +81,11 @@
     WritingMode,
   } from "#lib/reader/core.ts";
   import type { BookLoader } from "#lib/reader/loaders/index.ts";
+  import { PdfError } from "#lib/reader/pdf.ts";
   import {
     comicPages,
     isPrePaginated,
+    pdfPages,
     readPages,
     type PageEntry,
     type PagerDirection,
@@ -141,6 +143,9 @@
   let hasDbTitle = false;
   let authors = $state<string[]>([]);
   let isImageBook = $state(false);
+  let isPdf = $state(false);
+  /** Read as pictures: nothing in it can be selected or searched for. */
+  let pictured = $derived(isImageBook || isPdf);
   /** What the library's text extraction made of the book (an image book,
    *  its pages mostly pictures: true; text: false), once known — null while it is
    *  not classified yet, or not heard of in time. */
@@ -153,6 +158,8 @@
   let ready = $state(false);
   let rendered = $state(false);
   let loadError = $state(false);
+  /** Why, when it is known and trying again is no use. */
+  let pdfProblem = $state<PdfError["reason"] | null>(null);
   let reader: BookReader | undefined = $state();
   let pager: ImagePager | undefined = $state();
   /** Whichever renderer is mounted: the chrome's page turns, seeks and
@@ -164,9 +171,10 @@
     book: Book;
     loader: BookLoader;
     pages: PageEntry[] | null;
+    pdf?: string;
   } | null>(null);
-  /** Two ways in: the OPF declares pre-paginated (bought manga, packed
-   *  comic) and the library has not found the book to be text, or the
+  /** A PDF always. Otherwise two ways in: the OPF declares pre-paginated
+   *  (bought manga, packed comic) and the library has not found the book to be text, or the
    *  library classified the book an image book and every page that says
    *  nothing turns out to hold a picture — an image-only EPUB that never
    *  declared its layout. Its text pages without a picture (contents,
@@ -175,6 +183,12 @@
    *  the book stays with the text reader. A pre-paginated book keeps
    *  every page: its pairs are the publisher's. */
   async function claimImageBook(b: Book, l: BookLoader): Promise<boolean> {
+    const drawn = await pdfPages(b, l);
+    if (drawn) {
+      claimed = { book: b, loader: l, ...drawn };
+      isPdf = true;
+      return true;
+    }
     if (isPrePaginated(b)) {
       if ((await classified) === false) return false;
       claimed = { book: b, loader: l, pages: null };
@@ -1115,6 +1129,7 @@
         hasDbTitle = true;
         authors = localEntry.authors ?? [];
         isImageBook = localEntry.isImageBook === true;
+        isPdf = localEntry.format === "pdf";
         classified = Promise.resolve(localEntry.isImageBook ?? null);
         sectionWeights = localEntry.sectionWeights ?? null;
         // Pull the linked server state first so the reader restores the
@@ -1168,6 +1183,7 @@
           title = hints.title;
           authors = hints.authors ?? [];
           if (hints.isImageBook !== undefined) isImageBook = hints.isImageBook;
+          isPdf = hints.format === "pdf";
           if (hints.sectionWeights) sectionWeights = hints.sectionWeights;
         }
         const info = booksApi.get(bookId);
@@ -1185,6 +1201,7 @@
           .then((b) => {
             authors = b.display_authors ?? b.authors ?? b.epub_authors ?? [];
             isImageBook = b.is_image_book === true;
+            isPdf = b.format === "pdf";
             sectionWeights = b.section_weights ?? null;
             if (b.display_title) {
               title = b.display_title;
@@ -1287,7 +1304,7 @@
         {chapterLabel}
         {darkMode}
         {isRtl}
-        {isImageBook}
+        isImageBook={pictured}
         highlightCount={highlights.length}
         illustrationCount={illustrations.length}
         offline={!$isOnline}
@@ -1335,6 +1352,7 @@
             book={claimed.book}
             loader={claimed.loader}
             pages={claimed.pages}
+            pdf={claimed.pdf}
             {initialCfi}
             {darkMode}
             mode={pagerMode}
@@ -1343,7 +1361,10 @@
             shift={pagerShift}
             padding={pagerPadding}
             onready={handleReaderReady}
-            onerror={() => (loadError = true)}
+            onerror={(e) => {
+              pdfProblem = e instanceof PdfError ? e.reason : null;
+              loadError = true;
+            }}
             ontap={handleReaderTap}
             ontoc={(t) => (toc = t)}
             onchapter={(c) => {
@@ -1524,18 +1545,24 @@
               ? 'text-ink-400'
               : 'text-muted-foreground'}"
           >
-            {m.reader_load_error_desc()}
+            {pdfProblem === "browser"
+              ? m.reader_pdf_browser()
+              : pdfProblem === "file"
+                ? m.reader_pdf_unreadable()
+                : m.reader_load_error_desc()}
           </p>
         </div>
         <div class="flex items-center gap-3">
-          <button
-            class="rounded-lg px-4 py-2 text-sm font-medium transition-colors {darkMode
-              ? 'bg-ink-100 text-ink-900 hover:bg-white'
-              : 'bg-primary text-primary-foreground hover:bg-primary/90'}"
-            onclick={retryLoad}
-          >
-            {m.common_retry()}
-          </button>
+          {#if !pdfProblem}
+            <button
+              class="rounded-lg px-4 py-2 text-sm font-medium transition-colors {darkMode
+                ? 'bg-ink-100 text-ink-900 hover:bg-white'
+                : 'bg-primary text-primary-foreground hover:bg-primary/90'}"
+              onclick={retryLoad}
+            >
+              {m.common_retry()}
+            </button>
+          {/if}
           <a
             href={localEntry ? `/local/${bookId}` : `/books/${bookId}`}
             class="rounded-lg px-4 py-2 text-sm font-medium transition-colors {darkMode
@@ -1576,7 +1603,7 @@
         unavailable={unavailableToc}
         trying={tryingToc}
         ontry={tryTocChapter}
-        loadRecap={hasRecap && aiBookId && !isImageBook
+        loadRecap={hasRecap && aiBookId && !pictured
           ? () => booksApi.getRecap(aiBookId!, reader?.getCurrentCfi() ?? "")
           : null}
         onchapter={(href) => {
@@ -1591,7 +1618,7 @@
       />
     {/if}
 
-    {#if activeSidebar === "search" && !isImageBook}
+    {#if activeSidebar === "search" && !pictured}
       <SearchSidebar
         {darkMode}
         onselect={(cfi) => {
@@ -1604,7 +1631,7 @@
       />
     {/if}
 
-    {#if activeSidebar === "highlights" && !isImageBook}
+    {#if activeSidebar === "highlights" && !pictured}
       <HighlightSidebar
         {highlights}
         {illustrations}
@@ -1626,7 +1653,7 @@
       />
     {/if}
 
-    {#if activeSidebar === "companion" && !isImageBook}
+    {#if activeSidebar === "companion" && !pictured}
       <CompanionSidebar
         bookId={aiBookId ?? bookId}
         {darkMode}
@@ -1652,7 +1679,7 @@
       onseek={(p) => activeReader()?.seekPercentage(p)}
       {darkMode}
       {isRtl}
-      {isImageBook}
+      isImageBook={pictured}
       highlightCount={highlights.length}
       offline={!$isOnline}
       showAi={hasCompanion}
@@ -1688,7 +1715,7 @@
     {marginY}
     {pageTurn}
     {darkMode}
-    {isImageBook}
+    isImageBook={pictured}
     showSync={isKosync}
     syncBusy={kosyncBusy}
     onfontChange={handleFontChange}

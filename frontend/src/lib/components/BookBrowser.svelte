@@ -1022,7 +1022,7 @@
           ? m.physical_badge()
           : isConvertedFormat(filterFormat)
             ? m.converted_badge({ format: filterFormat.toUpperCase() })
-            : filterFormat}
+            : filterFormat.toUpperCase()}
         <X size={12} />
       </button>
     {/if}

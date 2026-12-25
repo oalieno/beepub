@@ -98,8 +98,12 @@ def test_the_ios_app_opens_each_format():
         for document in info["CFBundleDocumentTypes"]
         for identifier in document["LSItemContentTypes"]
     }
-    # The two types iOS itself knows; the app declares the others.
-    extensions = {"org.idpf.epub-container": ["epub"], "public.plain-text": ["txt"]}
+    # The types iOS itself knows; the app declares the others.
+    extensions = {
+        "org.idpf.epub-container": ["epub"],
+        "com.adobe.pdf": ["pdf"],
+        "public.plain-text": ["txt"],
+    }
     for declared in info["UTImportedTypeDeclarations"]:
         extensions[declared["UTTypeIdentifier"]] = declared["UTTypeTagSpecification"][
             "public.filename-extension"

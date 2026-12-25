@@ -198,6 +198,7 @@ export class ImagePrefetcher {
           console.warn(`[reader] could not load ${href}`, e);
           return new Blob([]);
         }),
+      loadRange: (href, begin, end) => inner.loadRange(href, begin, end),
       getSize: (href) => inner.getSize(href),
     };
     if (crawl) this.#listen();

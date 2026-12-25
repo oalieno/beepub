@@ -101,10 +101,11 @@ export function serverImageUrl(catalogId: string, url: string): string {
   return `${apiBase()}${base}/${catalogId}/image?url=${encodeURIComponent(url)}`;
 }
 
-// What the server ingests, best first: EPUB is read as-is, the rest are
-// converted.
+// What the server ingests, best first: EPUB and PDF are kept as they are,
+// the rest are converted.
 const IMPORTABLE = [
   "application/epub+zip",
+  "application/pdf",
   "application/x-mobi8-ebook",
   "application/vnd.amazon.ebook",
   "application/x-mobipocket-ebook",
@@ -127,7 +128,7 @@ const IMPORTABLE = [
 ];
 
 /** The acquisition link the server should import, or null when the entry
- *  offers nothing it reads (PDF, audiobooks, …). */
+ *  offers nothing it reads (audiobooks, …). */
 export function importableDownload(
   entry: OpdsBookEntry,
 ): OpdsBookEntry["downloads"][number] | null {

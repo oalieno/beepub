@@ -3,6 +3,7 @@
  *  places that name the formats against the backend's list. */
 export const UPLOAD_FORMATS = [
   "epub",
+  "pdf",
   "mobi",
   "azw3",
   "fb2",
@@ -20,7 +21,10 @@ export const UPLOAD_EXTENSIONS = [
 ];
 
 /** Whether a book of this format was converted at ingest: its file is
- *  the EPUB made from the upload, and the upload is kept beside it. */
+ *  the EPUB made from the upload, and the upload is kept beside it. (EPUB
+ *  and PDF books are the files that were uploaded.) */
 export function isConvertedFormat(format: string): boolean {
-  return format !== "epub" && UPLOAD_FORMATS.includes(format);
+  return (
+    format !== "epub" && format !== "pdf" && UPLOAD_FORMATS.includes(format)
+  );
 }

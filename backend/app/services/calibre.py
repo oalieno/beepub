@@ -16,12 +16,19 @@ from app.config import settings
 from app.database import create_task_engine
 from app.models.book import Book
 from app.models.library import Library, LibraryBook
-from app.services.book_files import book_files, invalidate_derived_text
+from app.services.book_files import (
+    book_files,
+    invalidate_derived_text,
+    made_from_pdf,
+)
 from app.services.partial_md5 import compute_partial_md5
+from app.services.pdf_pages import make_page_epub
 from app.services.storage import (
     delete_file,
     get_book_path,
     get_cover_path,
+    get_page_epub_path,
+    get_reading_pdf_path,
     place_cover,
     save_cover_bytes,
 )
@@ -58,7 +65,8 @@ class CalibreBookInfo:
     series: str | None
     series_index: float | None
     tags: list[str] | None
-    epub_path: str  # full path to .epub file
+    file_path: str  # full path to the book's file
+    format: str  # what that is: epub, or pdf where there is no EPUB
     cover_path: str | None  # full path to cover.jpg or None
     file_size: int
     added_at: str | None  # Calibre timestamp (when added to Calibre)
@@ -88,9 +96,8 @@ def scan_calibre_libraries(base_dir: str = "/calibre") -> list[dict]:
     for lib_path in candidates:
         db_path = os.path.join(lib_path, "metadata.db")
         if os.path.isdir(lib_path) and os.path.isfile(db_path):
-            # Count EPUB books
             try:
-                count = _count_calibre_epubs(db_path)
+                count = _count_calibre_books(db_path)
             except Exception:
                 count = None
             results.append(
@@ -124,27 +131,34 @@ def _copy_cover(src: str, dest: str) -> bool:
         return False
 
 
-def _count_calibre_epubs(db_path: str) -> int:
+# The file (a row of ``data``) a book is read from: its EPUB, or its PDF
+# when it has no EPUB. Its other formats are left to Calibre.
+_BOOK_FILE = """d.rowid = (
+    SELECT f.rowid FROM data f
+    WHERE f.book = b.id AND UPPER(f.format) IN ('EPUB', 'PDF')
+    ORDER BY UPPER(f.format) LIMIT 1
+)"""
+
+
+def _count_calibre_books(db_path: str) -> int:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         cur = conn.cursor()
-        cur.execute(
-            "SELECT COUNT(DISTINCT b.id) FROM books b "
-            "JOIN data d ON d.book = b.id AND UPPER(d.format) = 'EPUB'"
-        )
+        cur.execute(f"SELECT COUNT(*) FROM books b JOIN data d ON {_BOOK_FILE}")
         return cur.fetchone()[0]
     finally:
         conn.close()
 
 
 def read_calibre_books(calibre_dir: str) -> list[CalibreBookInfo]:
-    """Read all EPUB books from a Calibre library's metadata.db."""
+    """Read the books of a Calibre library from its metadata.db: all that
+    have a file we can show."""
     db_path = os.path.join(calibre_dir, "metadata.db")
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
         cur = conn.cursor()
-        cur.execute("""
+        cur.execute(f"""
             SELECT
                 b.id AS calibre_id,
                 b.title,
@@ -155,6 +169,7 @@ def read_calibre_books(calibre_dir: str) -> list[CalibreBookInfo]:
                 b.last_modified,
                 b.series_index,
                 d.name AS file_name,
+                LOWER(d.format) AS format,
                 d.uncompressed_size AS file_size,
                 GROUP_CONCAT(DISTINCT a.name) AS authors,
                 p.name AS publisher,
@@ -163,7 +178,7 @@ def read_calibre_books(calibre_dir: str) -> list[CalibreBookInfo]:
                 s.name AS series_name,
                 GROUP_CONCAT(DISTINCT t.name) AS tags
             FROM books b
-            JOIN data d ON d.book = b.id AND UPPER(d.format) = 'EPUB'
+            JOIN data d ON {_BOOK_FILE}
             LEFT JOIN books_authors_link bal ON bal.book = b.id
             LEFT JOIN authors a ON a.id = bal.author
             LEFT JOIN comments c ON c.book = b.id
@@ -178,8 +193,8 @@ def read_calibre_books(calibre_dir: str) -> list[CalibreBookInfo]:
         """)
         results = []
         for row in cur.fetchall():
-            epub_path = os.path.join(
-                calibre_dir, row["book_path"], f"{row['file_name']}.epub"
+            file_path = os.path.join(
+                calibre_dir, row["book_path"], f"{row['file_name']}.{row['format']}"
             )
             cover = None
             if row["has_cover"]:
@@ -218,7 +233,8 @@ def read_calibre_books(calibre_dir: str) -> list[CalibreBookInfo]:
                     series=series_name,
                     series_index=series_index_val,
                     tags=tags_list,
-                    epub_path=epub_path,
+                    file_path=file_path,
+                    format=row["format"],
                     cover_path=cover,
                     file_size=row["file_size"] or 0,
                     added_at=added_at_str,
@@ -257,6 +273,12 @@ def _calibre_metadata(book: CalibreBookInfo) -> dict[str, Any]:
         "epub_tags": book.tags,
         "calibre_added_at": _parse_calibre_timestamp(book.added_at),
     }
+
+
+async def _make_page_epub(book: CalibreBookInfo, book_id: uuid.UUID) -> str:
+    path = get_page_epub_path(book_id)
+    await asyncio.to_thread(make_page_epub, book.file_path, path, book.title)
+    return path
 
 
 def _differs(book: Book, metadata: dict[str, Any]) -> bool:
@@ -376,6 +398,8 @@ async def sync_calibre_library(
 
             new_book_ids: list[str] = []
             re_extract_book_ids: list[str] = []
+            # Removed once the commit is through.
+            stale_files: list[str] = []
 
             for i, cal_book in enumerate(calibre_books):
                 book = existing_books.get(cal_book.calibre_id)
@@ -407,16 +431,24 @@ async def sync_calibre_library(
                     result.unchanged,
                     len(new_book_ids),
                     len(re_extract_book_ids),
+                    len(stale_files),
                 )
-                new_cover: str | None = None
+                new_files: list[str] = []
                 try:
                     async with db.begin_nested():
                         if book is not None:
                             # Update existing book
                             changed = False
-                            if book.file_path != cal_book.epub_path:
-                                book.file_path = cal_book.epub_path
+                            if book.file_path != cal_book.file_path:
+                                book.file_path = cal_book.file_path
                                 changed = True
+                            other_format = book.format != cal_book.format
+                            if other_format:
+                                # An EPUB came to a book that had only a
+                                # PDF, or went.
+                                if book.format == "pdf":
+                                    stale_files += made_from_pdf(book.id)
+                                book.format = cal_book.format
                             if _differs(book, metadata):
                                 for column, value in metadata.items():
                                     setattr(book, column, value)
@@ -427,14 +459,18 @@ async def sync_calibre_library(
                             # advances past the stored value, wipe extracted text
                             # chunks and re-dispatch extraction so search/AI
                             # features see the new content.
-                            if os.path.exists(cal_book.epub_path):
+                            if os.path.exists(cal_book.file_path):
                                 current_epub_mtime = datetime.fromtimestamp(
-                                    os.path.getmtime(cal_book.epub_path), tz=UTC
+                                    os.path.getmtime(cal_book.file_path), tz=UTC
                                 )
                                 if (
-                                    book.epub_mtime is None
+                                    other_format
+                                    or book.epub_mtime is None
                                     or current_epub_mtime > book.epub_mtime
                                 ):
+                                    if book.format == "pdf":
+                                        await _make_page_epub(cal_book, book.id)
+                                        delete_file(get_reading_pdf_path(book.id))
                                     if book.epub_mtime is not None:
                                         # File changed since last sync — drop stale
                                         # chunks and reset derived flags so the
@@ -445,7 +481,7 @@ async def sync_calibre_library(
                                     # Calibre rewrites the EPUB on metadata edits,
                                     # which changes KOReader's document digest.
                                     book.partial_md5 = await asyncio.to_thread(
-                                        compute_partial_md5, cal_book.epub_path
+                                        compute_partial_md5, cal_book.file_path
                                     )
                                     changed = True
 
@@ -479,10 +515,10 @@ async def sync_calibre_library(
                                 result.unchanged += 1
                         else:
                             # New book — verify EPUB exists
-                            if not os.path.exists(cal_book.epub_path):
+                            if not os.path.exists(cal_book.file_path):
                                 result.skipped += 1
                                 result.errors.append(
-                                    f"EPUB not found: {cal_book.epub_path}"
+                                    f"File not found: {cal_book.file_path}"
                                 )
                                 await _update_progress(result, total, i + 1)
                                 continue
@@ -498,22 +534,27 @@ async def sync_calibre_library(
                                     _copy_cover, cal_book.cover_path, dest
                                 )
                                 if copied:
-                                    cover_dest = new_cover = dest
+                                    cover_dest = dest
+                                    new_files.append(dest)
+                            if cal_book.format == "pdf":
+                                new_files.append(
+                                    await _make_page_epub(cal_book, book_id)
+                                )
 
                             epub_mtime = datetime.fromtimestamp(
-                                os.path.getmtime(cal_book.epub_path), tz=UTC
+                                os.path.getmtime(cal_book.file_path), tz=UTC
                             )
 
                             book = Book(
                                 id=book_id,
-                                file_path=cal_book.epub_path,
+                                file_path=cal_book.file_path,
                                 file_size=cal_book.file_size,
-                                format="epub",
+                                format=cal_book.format,
                                 cover_path=cover_dest,
                                 calibre_id=cal_book.calibre_id,
                                 epub_mtime=epub_mtime,
                                 partial_md5=await asyncio.to_thread(
-                                    compute_partial_md5, cal_book.epub_path
+                                    compute_partial_md5, cal_book.file_path
                                 ),
                                 added_by=admin_user_id,
                                 **metadata,
@@ -531,12 +572,13 @@ async def sync_calibre_library(
 
                 except Exception as e:
                     # What the savepoint undid is not counted, not queued,
-                    # and leaves no cover behind.
+                    # and leaves no files behind.
                     result.added, result.updated, result.unchanged = before[:3]
                     del new_book_ids[before[3] :]
                     del re_extract_book_ids[before[4] :]
-                    if new_cover:
-                        delete_file(new_cover)
+                    del stale_files[before[5] :]
+                    for path in new_files:
+                        delete_file(path)
                     result.skipped += 1
                     result.errors.append(f"Error processing '{cal_book.title}': {e}")
                     logger.exception(
@@ -549,7 +591,6 @@ async def sync_calibre_library(
             # Remove orphan books — in DB but no longer in Calibre
             calibre_ids = {cb.calibre_id for cb in calibre_books}
             orphans = [b for cid, b in existing_books.items() if cid not in calibre_ids]
-            orphan_files: list[str] = []
             if orphans and not calibre_books:
                 # Calibre lists no book at all while we hold some: a folder
                 # that is not mounted, or a metadata.db caught half-written,
@@ -601,7 +642,7 @@ async def sync_calibre_library(
                     for lb in orphan_lb.scalars().all():
                         await db.delete(lb)
                     # (Its files go once the commit has: see below.)
-                    orphan_files.extend(book_files(book))
+                    stale_files.extend(book_files(book))
                     await db.delete(book)
                     result.removed += 1
                 logger.info(
@@ -618,7 +659,7 @@ async def sync_calibre_library(
             )
 
             await db.commit()
-            for path in orphan_files:
+            for path in stale_files:
                 delete_file(path)
 
         # Dispatch text extraction tasks AFTER commit
@@ -875,7 +916,7 @@ async def copy_calibre_library(
                     await report("running", total, i + 1)
 
                 # Every file is across: the rows change hands together.
-                covers: list[str] = []
+                gone_files: list[str] = []
                 for book, dest in copied:
                     book.file_path = dest
                     book.file_size = os.path.getsize(dest)
@@ -886,13 +927,12 @@ async def copy_calibre_library(
                     )
                     for link in links.scalars().all():
                         await db.delete(link)
-                    if book.cover_path:
-                        covers.append(book.cover_path)
+                    gone_files += book_files(book)
                     await db.delete(book)
                 library.calibre_path = None
                 library.auto_sync = False
                 await db.commit()
-                for path in covers:
+                for path in gone_files:
                     delete_file(path)
 
             await report("completed", total, total, removed=len(unreadable))

@@ -57,6 +57,7 @@
       missing.map((v) => ({
         bookId: v.id,
         title: v.display_title ?? v.title ?? "Untitled",
+        format: v.format,
         known: {
           isImageBook: v.is_image_book,
           sectionWeights: v.section_weights ?? null,

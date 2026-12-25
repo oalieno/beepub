@@ -5,7 +5,7 @@ description: 將現有的 Calibre 書庫連結至 BeePub 的步驟、Calibre 後
 
 BeePub 可以連結現有的 Calibre 書庫，直接從原位置讀取書籍，不會寫入 Calibre 的資料夾。
 
-BeePub 只讀取具有 EPUB 格式的書籍。若書籍在 Calibre 中只有其他格式，請先在 Calibre 轉換為 EPUB。
+BeePub 讀取具有 EPUB 或 PDF 格式的書籍，兩者皆有時使用 EPUB。若書籍在 Calibre 中只有其他格式，請先在 Calibre 轉換為 EPUB。
 
 ## 連結書庫
 
@@ -54,7 +54,7 @@ volumes:
 
 - 新增的書籍
 - 書名、作者、出版社、出版日期、ISBN、簡介、系列、標籤與封面
-- 編輯過或重新轉換的 EPUB 檔案
+- 編輯過或重新轉換的書籍檔案
 - 刪除的書籍：在 Calibre 刪除後，BeePub 也會移除該書，包括所有使用者的閱讀進度、畫線與筆記
 
 若 Calibre 書庫暫時無法讀取，例如網路資料夾未掛載，BeePub 不會因此移除書籍。

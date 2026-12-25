@@ -94,6 +94,7 @@
   // book is the EPUB, and the source is offered separately (its ⋯ menu).
   let isConverted = $derived(isConvertedFormat(book?.format ?? ""));
   let sourceFormat = $derived((book?.format ?? "").toUpperCase());
+  let isPdf = $derived(book?.format === "pdf");
   let externalMeta = $state<ExternalMetadataOut[]>([]);
   let bookHighlights = $state<HighlightOut[]>([]);
   let similarBooks = $state<BookOut[]>([]);
@@ -456,14 +457,14 @@
               {m.physical_badge()}
             </button>
           {/if}
-          {#if isConverted}
+          {#if isConverted || isPdf}
             <button
               type="button"
               class="inline-flex items-center gap-1.5 mt-2 mr-2 px-3 py-1 bg-secondary rounded-full text-sm text-muted-foreground hover:text-foreground transition-colors"
               onclick={() => filterInLibrary("format", book?.format ?? "")}
             >
               <FileText size={14} />
-              {m.converted_badge({ format: sourceFormat })}
+              {isPdf ? "PDF" : m.converted_badge({ format: sourceFormat })}
             </button>
           {/if}
           {#if editions.length > 0}
@@ -558,7 +559,7 @@
               href="/api/books/{bookId}/file"
               download
               class="h-10 w-10 flex items-center justify-center bg-card card-soft rounded-full text-foreground hover:shadow-md transition-all"
-              title={m.book_download_epub()}
+              title={m.book_download_file({ format: isPdf ? "PDF" : "EPUB" })}
             >
               <Download size={16} />
             </a>
@@ -865,7 +866,7 @@
           href="/api/books/{bookId}/file"
           download
           class="h-12 w-12 flex items-center justify-center bg-card card-soft rounded-full text-foreground transition-all"
-          title={m.book_download_epub()}
+          title={m.book_download_file({ format: isPdf ? "PDF" : "EPUB" })}
         >
           <Download size={18} />
         </a>

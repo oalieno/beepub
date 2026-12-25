@@ -48,7 +48,7 @@ async def main(dry_run: bool) -> None:
                     "SELECT id, file_path, word_count, format,"
                     " coalesce(title, epub_title) FROM books"
                     " WHERE is_image_book = false AND word_count < :max"
-                    " AND file_path IS NOT NULL ORDER BY word_count, id"
+                    " AND file_path IS NOT NULL AND format <> 'pdf' ORDER BY word_count, id"
                 ),
                 {"max": MAX_WORDS},
             )

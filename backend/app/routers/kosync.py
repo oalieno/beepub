@@ -45,7 +45,6 @@ from app.services.auth import verify_password
 from app.services.credential_cache import CredentialCache
 from app.services.kosync_bridge import (
     bridge_kosync_percentage,
-    section_hint_from_xpointer,
 )
 
 router = APIRouter(tags=["kosync"])
@@ -141,8 +140,7 @@ async def _bridge_percentage_to_book(
     document: str,
     percentage: float,
     device: str | None = None,
-    section_index: int | None = None,
-    xpointer: str | None = None,
+    progress: str | None = None,
 ) -> None:
     """Reflect e-reader progress in BeePub's own reading progress.
 
@@ -157,8 +155,7 @@ async def _bridge_percentage_to_book(
         book_id,
         percentage,
         device=device,
-        section_index=section_index,
-        xpointer=xpointer,
+        progress=progress,
     )
 
 
@@ -192,8 +189,7 @@ async def kosync_update_progress(
             payload.document,
             payload.percentage,
             payload.device,
-            section_index=section_hint_from_xpointer(payload.progress),
-            xpointer=payload.progress,
+            progress=payload.progress,
         )
 
     await db.commit()
@@ -237,12 +233,16 @@ async def _web_position(db: AsyncSession, user: User, document: str) -> dict | N
         timestamp = int(datetime.fromisoformat(progress["last_read_at"]).timestamp())
     except (KeyError, TypeError, ValueError):
         timestamp = int(datetime.now(UTC).timestamp())
-    # Paragraph-level xpointer from the reader when available; otherwise
-    # the chapter start, which every engine can at least resolve.
-    xpointer = progress.get("xpointer")
+    section = int(section_index) + 1
+    if await db.scalar(select(Book.format).where(Book.id == book_id)) == "pdf":
+        position = str(section)  # KOReader knows a PDF's pages by number
+    else:
+        # Paragraph-level xpointer from the reader when available; otherwise
+        # the chapter start, which every engine can at least resolve.
+        position = progress.get("xpointer") or f"/body/DocFragment[{section}]/body"
     return {
         "document": document,
-        "progress": xpointer or f"/body/DocFragment[{int(section_index) + 1}]/body",
+        "progress": position,
         "percentage": round(float(percentage) / 100, 4),
         "device": "BeePub Web",
         "device_id": None,

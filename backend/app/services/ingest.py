@@ -4,7 +4,8 @@ One path for every way a file arrives (the upload form, a bulk upload,
 an import from an OPDS catalog) and every format we take. Whatever the
 format, the book the rest of the app reads is an EPUB at ``file_path``;
 a format that is converted keeps what was uploaded at ``original_path``
-for download.
+for download. A PDF alone stays what it is: its file is the PDF, and what
+is in it is read from an EPUB made of its pages.
 
 Files and rows are made in that order and unmade together: a file that
 cannot be read, a row that cannot be written or a commit that fails
@@ -37,10 +38,12 @@ from app.services.epub_parser import extract_cover, parse_epub_metadata
 from app.services.fb2epub import Fb2Error, convert_fb2_to_epub
 from app.services.mobi2epub import DrmProtectedError, convert_mobi_to_epub
 from app.services.partial_md5 import compute_partial_md5
+from app.services.pdf_pages import PdfError, make_page_epub
 from app.services.storage import (
     delete_file,
     get_book_path,
     get_cover_path,
+    get_page_epub_path,
     save_upload_file,
 )
 from app.services.txt2epub import (
@@ -60,7 +63,8 @@ class _Recipe:
     # Said to the uploader when the file cannot be read as this format.
     invalid: str
     # Makes the EPUB from what was uploaded (source, epub, title hint: the
-    # uploaded file's name). None: the upload is the EPUB.
+    # uploaded file's name). None: the upload is
+    # the book's file.
     convert: Callable[[str, str, str], None] | None = None
     # What the format is called, when the file's extension is not its name.
     format: str | None = None
@@ -92,6 +96,8 @@ _FB2 = _Recipe(invalid="Invalid FB2 file", convert=convert_fb2_to_epub, format="
 
 _RECIPES: dict[str, _Recipe] = {
     ".epub": _Recipe(invalid="Invalid EPUB file"),
+    # (No sampling: a PDF cannot be rewritten in the other script.)
+    ".pdf": _Recipe(invalid="Invalid PDF file", script=False),
     # (A TXT has no cover.)
     ".txt": _Recipe(
         invalid="Invalid TXT file", convert=convert_txt_to_epub, cover=False
@@ -173,7 +179,7 @@ def _rejection(exc: Exception, recipe: _Recipe) -> HTTPException | None:
         return errors.TXT_EMPTY()
     if isinstance(exc, DrmProtectedError):
         return errors.UPLOAD_DRM()
-    if isinstance(exc, (ComicError, Fb2Error)):
+    if isinstance(exc, (ComicError, Fb2Error, PdfError)):
         return HTTPException(status_code=400, detail=str(exc))
     if isinstance(exc, ArchiveTooLargeError):
         return HTTPException(
@@ -198,8 +204,10 @@ async def ingest_upload(
     else:
         original_path = None
         file_path = get_book_path(book_id, file.filename or "book.epub")
+    # What its text, metadata and cover are read from.
+    contents = get_page_epub_path(book_id) if suffix == ".pdf" else file_path
     cover_path = get_cover_path(book_id) if recipe.cover else None
-    made = [p for p in (original_path, file_path, cover_path) if p]
+    made = [p for p in {original_path, file_path, contents, cover_path} if p]
 
     def discard() -> None:
         for path in made:
@@ -217,14 +225,17 @@ async def ingest_upload(
                 file_path,
                 Path(file.filename or "").stem,
             )
+        if contents != file_path:
+            hint = Path(file.filename or "").stem
+            await asyncio.to_thread(make_page_epub, file_path, contents, hint)
         simplified = (
             await asyncio.to_thread(_is_simplified, file_path)
             if recipe.script
             else None
         )
-        metadata = await asyncio.to_thread(parse_epub_metadata, file_path)
+        metadata = await asyncio.to_thread(parse_epub_metadata, contents)
         cover_ok = bool(cover_path) and await asyncio.to_thread(
-            extract_cover, file_path, cover_path
+            extract_cover, contents, cover_path
         )
         digest = await asyncio.to_thread(compute_partial_md5, file_path)
         size = os.path.getsize(file_path)

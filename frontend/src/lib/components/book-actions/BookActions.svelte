@@ -26,6 +26,7 @@
     return {
       bookId: book.id,
       title: book.display_title ?? book.title ?? "Untitled",
+      format: book.format,
       known: {
         isImageBook: book.is_image_book,
         sectionWeights: book.section_weights ?? null,
@@ -182,9 +183,10 @@
   // is told by its script: zh-TW/zh-HK/zh-Hant are already Traditional, a
   // bare "zh" may be either (the dialog's preview shows which).
   function canConvertZh(b: BookOut): boolean {
-    // A Calibre library's files are Calibre's to change.
-    if (b.format === "physical" || b.is_image_book || b.calibre_id != null)
-      return false;
+    // (What a PDF's pages say cannot be rewritten; a Calibre library's
+    // files are Calibre's to change.)
+    if (b.format === "physical" || b.format === "pdf") return false;
+    if (b.is_image_book || b.calibre_id != null) return false;
     if (!(isAdmin || user?.can_upload)) return false;
     try {
       const locale = new Intl.Locale(b.epub_language ?? "");

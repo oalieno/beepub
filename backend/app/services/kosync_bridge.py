@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.book import Book
 from app.models.reading import UserBookInteraction
 
 _DOCFRAGMENT_RE = re.compile(r"/DocFragment\[(\d+)\]")
@@ -25,8 +26,8 @@ def section_hint_from_xpointer(progress: str | None) -> int | None:
     """0-based spine index from a crengine xpointer, if one is encoded.
 
     KOReader EPUB positions look like ``/body/DocFragment[7]/body/p[3]/...``
-    where DocFragment[N] is the 1-based spine item. Page-number strings
-    (PDF) and anything else yield None. The full path is a cross-renderer
+    where DocFragment[N] is the 1-based spine item. Anything else
+    yields None. The full path is a cross-renderer
     mapping minefield; the fragment index alone is a safe chapter hint.
     """
     if not progress:
@@ -36,6 +37,15 @@ def section_hint_from_xpointer(progress: str | None) -> int | None:
         return None
     n = int(match.group(1))
     return n - 1 if n >= 1 else None
+
+
+def section_hint(progress: str | None, book_format: str) -> int | None:
+    """0-based section a device is in, from the position it sent: the page
+    number of a PDF (its pages are its sections), an xpointer otherwise."""
+    if book_format != "pdf":
+        return section_hint_from_xpointer(progress)
+    page = (progress or "").strip()
+    return max(int(page) - 1, 0) if re.fullmatch(r"\d{1,6}", page) else None
 
 
 async def _today_in_app_timezone(db: AsyncSession) -> date:
@@ -54,10 +64,12 @@ async def bridge_kosync_percentage(
     book_id: uuid.UUID,
     percentage: float,
     device: str | None = None,
-    section_index: int | None = None,
-    xpointer: str | None = None,
+    progress: str | None = None,
 ) -> None:
-    """Upsert the interaction's progress percentage (kosync scale 0–1)."""
+    """Upsert the interaction's progress percentage (kosync scale 0–1).
+    ``progress`` is the position as the device names it."""
+    book_format = await db.scalar(select(Book.format).where(Book.id == book_id))
+    section_index = section_hint(progress, book_format or "")
     interaction = (
         await db.execute(
             select(UserBookInteraction).where(
@@ -89,7 +101,9 @@ async def bridge_kosync_percentage(
         # The raw device xpointer, kept only when it parsed as an EPUB path
         # (section_index found): the web reader walks it through the section
         # DOM for a paragraph-level jump, degrading to the chapter hint.
-        "xpointer": xpointer if section_index is not None else None,
+        "xpointer": progress
+        if section_index is not None and book_format != "pdf"
+        else None,
     }
     interaction.reading_progress = reading_progress
 
@@ -146,8 +160,7 @@ async def retro_bridge_document(
             book_id,
             record.percentage,
             device=record.device,
-            section_index=section_hint_from_xpointer(record.progress),
-            xpointer=record.progress,
+            progress=record.progress,
         )
         bridged += 1
     return bridged

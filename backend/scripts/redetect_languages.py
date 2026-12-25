@@ -44,6 +44,7 @@ async def main(dry_run: bool) -> None:
                     "SELECT id, file_path, epub_language,"
                     " coalesce(title, epub_title) FROM books"
                     " WHERE file_path IS NOT NULL AND calibre_id IS NULL"
+                    " AND format <> 'pdf'"
                     " AND NOT coalesce(is_image_book, false) ORDER BY id"
                 )
             )

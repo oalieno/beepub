@@ -156,6 +156,9 @@ package
 # Paraglide generated output
 src/lib/paraglide/
 
+# pdf.js's own files, copied from the package (vite.config.ts)
+static/pdfjs/
+
 # Capacitor build output
 build/
 

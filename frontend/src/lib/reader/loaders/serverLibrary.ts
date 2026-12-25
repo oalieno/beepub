@@ -2,6 +2,8 @@
  * Server book loader: the BookLoader contract over the existing per-entry
  * streamer `GET /api/books/{id}/content/{path}`.
  */
+import { refreshAccessToken } from "#lib/api/client.ts";
+
 import type { BookLoader } from "./types";
 
 /** How long a request may go without a byte before it is given up. */
@@ -38,7 +40,10 @@ export function makeServerLoader(
    *  delivering is never cut off; one that has gone silent (a phone that
    *  left its network without the socket noticing) rejects instead of
    *  holding the chapter behind it for good. */
-  async function request(href: string): Promise<Uint8Array[] | null> {
+  async function request(
+    href: string,
+    range?: string,
+  ): Promise<{ chunks: Uint8Array[]; range: string | null } | null> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const alive = () => {
@@ -47,20 +52,34 @@ export function makeServerLoader(
     };
     alive();
     try {
-      const res = await fetch(urlFor(href), {
-        headers: authHeader ? authHeader() : undefined,
-        signal: controller.signal,
-      });
+      const ask = () =>
+        fetch(urlFor(href), {
+          headers: { ...authHeader?.(), ...(range ? { Range: range } : {}) },
+          signal: controller.signal,
+          // (A browser's cache takes requests for one address in turn, and
+          // could put parts of two versions of a file together.)
+          cache: range ? "no-store" : "default",
+        });
+      let res = await ask();
+      // (The login's short-lived half ran out while the book was open.)
+      if (res.status === 401 && (await refreshAccessToken())) res = await ask();
       if (res.status === 404) return null;
       if (!res.ok) throw new LoaderHttpError(href, res.status);
       alive();
       const reader = res.body?.getReader?.();
       // (A fetch whose body is not a stream: the one deadline covers it.)
-      if (!reader) return [new Uint8Array(await res.arrayBuffer())];
+      const sent = res.status === 206 ? res.headers.get("Content-Range") : null;
+      if (res.status === 206 && !sent)
+        throw new Error(`A part of ${href} without its place in the whole`);
+      if (!reader)
+        return {
+          chunks: [new Uint8Array(await res.arrayBuffer())],
+          range: sent,
+        };
       const chunks: Uint8Array[] = [];
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) return chunks;
+        if (done) return { chunks, range: sent };
         if (value) chunks.push(value);
         alive();
       }
@@ -71,23 +90,34 @@ export function makeServerLoader(
 
   return {
     async loadText(href) {
-      const chunks = await request(href);
-      if (!chunks) return null;
+      const res = await request(href);
+      if (!res) return null;
       // As Response.text() reads it: UTF-8, a leading BOM dropped.
       const decoder = new TextDecoder();
       let text = "";
-      for (const chunk of chunks)
+      for (const chunk of res.chunks)
         text += decoder.decode(chunk, { stream: true });
       return text + decoder.decode();
     },
     async loadBlob(href) {
-      const chunks = await request(href);
-      if (chunks) return new Blob(chunks as BlobPart[]);
+      const res = await request(href);
+      if (res) return new Blob(res.chunks as BlobPart[]);
       // A missing image or stylesheet must not take the whole section
       // down: the parser awaits every referenced resource while rewriting
       // a section, so a rejection here would fail the chapter.
       console.warn(`[reader] missing entry in book: ${href}`);
       return new Blob([]);
+    },
+    async loadRange(href, begin, end) {
+      const res = await request(href, `bytes=${begin}-${end - 1}`);
+      if (!res) throw new LoaderHttpError(href, 404);
+      const bytes = new Uint8Array(
+        await new Blob(res.chunks as BlobPart[]).arrayBuffer(),
+      );
+      const size = /\/(\d+)$/.exec(res.range ?? "")?.[1];
+      return size
+        ? { bytes, size: Number(size) }
+        : { bytes: bytes.slice(begin), size: bytes.length };
     },
     getSize: () => 0,
   };

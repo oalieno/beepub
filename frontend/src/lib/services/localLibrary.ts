@@ -34,6 +34,9 @@ export interface LocalBookEntry {
   coverPath: string | null;
   fileSize: number;
   importedAt: string;
+  /** Set for a PDF from a server: the file is the EPUB of its pages, with
+   *  the PDF inside, whose digest this entry has. */
+  format?: "pdf";
   /** Same semantics as the server flag (text below the image-book
    *  threshold). Absent on entries imported before the field existed. */
   isImageBook?: boolean;
@@ -232,6 +235,25 @@ async function openEpub(buf: ArrayBuffer): Promise<ParsedBook> {
   }
 }
 
+/** The PDF inside a device copy of a PDF book (what the server's /offline
+ *  gives: the EPUB of its pages with the file itself put in), as a view
+ *  into `buf`; null for any other file. */
+export async function pdfInside(
+  buf: ArrayBuffer,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const [{ default: JSZip }, { storedBytes }] = await Promise.all([
+    import("jszip"),
+    import("#lib/reader/loaders/local.ts"),
+  ]);
+  try {
+    const zip = await JSZip.loadAsync(buf);
+    const pdf = zip.file("OEBPS/book.pdf");
+    return pdf && zip.file("OEBPS/pages.json") ? await storedBytes(pdf) : null;
+  } catch {
+    return null; // No zip: no EPUB either, as its reader will say.
+  }
+}
+
 /** A metadata value as one string: foliate gives a language map (one
  *  name per script) where the OPF has alternates, and a contributor
  *  object where it has more than a name; the first name is the main one. */
@@ -393,6 +415,24 @@ async function deleteFileQuiet(path: string): Promise<void> {
   }
 }
 
+/** Write a file in pieces: a whole book as one base64 string is more than
+ *  the bridge to the app takes. */
+async function writeInChunks(
+  file: Blob,
+  path: string,
+  directory: Directory,
+): Promise<void> {
+  await Filesystem.writeFile({ path, data: "", directory, recursive: true });
+  for (let offset = 0; offset < file.size; offset += WRITE_CHUNK) {
+    const chunk = await file.slice(offset, offset + WRITE_CHUNK).arrayBuffer();
+    await Filesystem.appendFile({
+      path,
+      data: uint8ToBase64(new Uint8Array(chunk)),
+      directory,
+    });
+  }
+}
+
 /**
  * Import a picked EPUB file into the local library.
  *
@@ -414,14 +454,17 @@ export async function importLocalBook(
     title?: string | null;
   },
 ): Promise<LocalBookEntry> {
-  // Digest first — it reads at most 12 KiB, so duplicates are rejected
-  // before any parsing or copying happens.
-  const digest = await computePartialMd5(file);
+  // Digest first, so duplicates are rejected before any parsing or copying
+  // happens. A PDF's is that of the PDF, which is what the server and
+  // e-readers know the book by.
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfInside(buf);
+  const digest = await computePartialMd5(pdf ?? file);
   const manifest = await getManifest();
   const existing = manifest.find((e) => e.digest === digest);
   if (existing) throw new DuplicateBookError(existing);
 
-  const parsed = await parseEpub(await file.arrayBuffer());
+  const parsed = await parseEpub(buf);
 
   const id = crypto.randomUUID();
   const filePath = `local-books/${id}.epub`;
@@ -437,22 +480,7 @@ export async function importLocalBook(
       });
     }
 
-    await Filesystem.writeFile({
-      path: filePath,
-      data: "",
-      directory: Directory.Data,
-      recursive: true,
-    });
-    for (let offset = 0; offset < file.size; offset += WRITE_CHUNK) {
-      const chunk = await file
-        .slice(offset, offset + WRITE_CHUNK)
-        .arrayBuffer();
-      await Filesystem.appendFile({
-        path: filePath,
-        data: uint8ToBase64(new Uint8Array(chunk)),
-        directory: Directory.Data,
-      });
-    }
+    await writeInChunks(file, filePath, Directory.Data);
   } catch (err) {
     await deleteFileQuiet(filePath);
     if (coverPath) await deleteFileQuiet(coverPath);
@@ -472,6 +500,7 @@ export async function importLocalBook(
     coverPath,
     fileSize: file.size,
     importedAt: new Date().toISOString(),
+    ...(pdf ? { format: "pdf" as const } : {}),
     isImageBook: known?.isImageBook ?? parsed.isImageBook,
     sectionWeights:
       known?.sectionWeights && known.sectionWeights.length > 0
@@ -535,11 +564,12 @@ export async function readLocalBookBytes(
 }
 
 /**
- * Hand a local book's EPUB to the OS share sheet (native only): save to
+ * Hand a local book's file to the OS share sheet (native only): save to
  * Files, AirDrop, or open in another reader app. Shares a temp copy named
  * after the title — the stored file is `{uuid}.epub` and receiving apps
  * surface the filename. The copy is byte-identical, so the kosync digest
- * survives the round trip and progress sync still matches.
+ * survives the round trip and progress sync still matches. (Of a PDF book
+ * it is the PDF that is shared, not the file it is kept in.)
  *
  * Rejects when the user dismisses the sheet — callers should swallow
  * cancellations.
@@ -554,18 +584,25 @@ export async function shareLocalBookFile(bookId: string): Promise<void> {
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 80) || "book";
-  const sharePath = `share/${safeTitle}.epub`;
+  const sharePath = `share/${safeTitle}.${entry.format ?? "epub"}`;
   await Filesystem.mkdir({
     path: "share",
     directory: Directory.Cache,
     recursive: true,
   }).catch(() => {});
-  await Filesystem.copy({
-    from: entry.filePath,
-    directory: Directory.Data,
-    to: sharePath,
-    toDirectory: Directory.Cache,
-  });
+  if (entry.format === "pdf") {
+    const bytes = await readLocalBookBytes(bookId);
+    const pdf = bytes && (await pdfInside(bytes));
+    if (!pdf) throw new Error("Book not found");
+    await writeInChunks(new Blob([pdf]), sharePath, Directory.Cache);
+  } else {
+    await Filesystem.copy({
+      from: entry.filePath,
+      directory: Directory.Data,
+      to: sharePath,
+      toDirectory: Directory.Cache,
+    });
+  }
   try {
     const { uri } = await Filesystem.getUri({
       path: sharePath,

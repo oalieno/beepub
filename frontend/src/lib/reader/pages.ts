@@ -19,7 +19,8 @@ export interface PageEntry {
   sectionIndex: number;
   /** The wrapper XHTML's path in the book. */
   href: string;
-  /** The image's path in the book; null for a page without one. */
+  /** The image's path in the book (of a PDF's page: the PDF's, and which
+   *  page of it); null for a page without one. */
   image: string | null;
   /** Pixel size from the page's viewport meta, when it declares one. */
   width: number | null;
@@ -64,6 +65,13 @@ function viewportSize(text: string): [number, number] | null {
   return found.width && found.height ? [found.width, found.height] : null;
 }
 
+function pageCfi(book: Book, index: number): string {
+  return CFI.joinIndir(
+    book.sections[index].cfi ?? CFI.fake.fromIndex(index),
+    "/4",
+  );
+}
+
 /** The book's pages in spine order. Sections are read through the loader
  *  as text; nothing is rendered. */
 export async function readPages(
@@ -100,10 +108,43 @@ export async function readPages(
       spread,
       linear: section.linear !== "no",
       picture: isPictureText(bodyText(text)),
-      cfi: CFI.joinIndir(section.cfi ?? CFI.fake.fromIndex(sectionIndex), "/4"),
+      cfi: pageCfi(book, sectionIndex),
     });
   });
   return pages;
+}
+
+/**
+ * The PDF a book's pages are drawn from, and its pages. The server gives a
+ * PDF as an EPUB with a document for every page; that EPUB names the PDF in
+ * its manifest, and pages.json beside it holds the pages' sizes, so that
+ * the documents need not be read. Null for any other book.
+ */
+export async function pdfPages(
+  book: Book,
+  loader: BookLoader,
+): Promise<{ pdf: string; pages: PageEntry[] } | null> {
+  const pdf = book.resources?.manifest?.find(
+    (item) => item.mediaType === "application/pdf",
+  )?.href;
+  if (!pdf) return null;
+  const list = await loader.loadText(pdf.replace(/[^/]*$/, "pages.json"));
+  // (An EPUB may carry a PDF of its own, as an attachment.)
+  if (!list) return null;
+  const { pages: sizes } = JSON.parse(list) as { pages: [number, number][] };
+  const pages = sizes.map(([width, height], index) => ({
+    index,
+    sectionIndex: index,
+    href: book.sections[index].id,
+    image: `${pdf}#page=${index + 1}`,
+    width,
+    height,
+    spread: null,
+    linear: true,
+    picture: false,
+    cfi: pageCfi(book, index),
+  }));
+  return { pdf, pages };
 }
 
 /**

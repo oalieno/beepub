@@ -15,14 +15,19 @@ import SparkMD5 from "spark-md5";
 const STEP = 1024;
 const SAMPLE_SIZE = 1024;
 
-export async function computePartialMd5(file: Blob): Promise<string> {
+export async function computePartialMd5(
+  file: Blob | Uint8Array<ArrayBuffer>,
+): Promise<string> {
+  const size = file instanceof Blob ? file.size : file.length;
   const spark = new SparkMD5.ArrayBuffer();
   for (let i = -1; i <= 10; i++) {
     const offset = (STEP << ((2 * i) & 31)) >>> 0;
     // Offsets are monotonic after the i = -1 head sample, so running past
     // EOF here matches Python's break-on-empty-read.
-    if (offset >= file.size) break;
-    const chunk = await file.slice(offset, offset + SAMPLE_SIZE).arrayBuffer();
+    if (offset >= size) break;
+    const sample = file.slice(offset, offset + SAMPLE_SIZE);
+    const chunk =
+      sample instanceof Blob ? await sample.arrayBuffer() : sample.buffer;
     if (chunk.byteLength === 0) break;
     spark.append(chunk);
   }

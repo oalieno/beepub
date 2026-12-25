@@ -6,8 +6,9 @@ description: Link an existing Calibre library to BeePub, how later changes in Ca
 BeePub can link a Calibre library you already have. It reads the books where
 they are and never writes to Calibre's folder.
 
-Only books that Calibre has in EPUB format are read. If a book exists in other
-formats only, convert it to EPUB in Calibre first.
+Books that Calibre has in EPUB or PDF format are read, the EPUB if a book has
+both. If a book exists in other formats only, convert it to EPUB in Calibre
+first.
 
 ## Link a library
 
@@ -70,7 +71,7 @@ has changed, and updates:
 - Books you add
 - Title, authors, publisher, publication date, ISBN, description, series, tags
   and cover
-- EPUB files you edit or convert again
+- Book files you edit or convert again
 - Books you delete: a book deleted in Calibre is also removed from BeePub, with
   every user's reading progress, highlights and notes for it
 

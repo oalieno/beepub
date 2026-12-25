@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.models.book import Book
 from app.models.book_text import BookTextChunk
 from app.models.companion import CompanionConversation, CompanionMessage
+from app.services.book_files import contents_epub
 from app.services.epub_text import extract_text_up_to
 from app.services.llm import ChatMessage, LLMStream, get_companion_provider
 from app.services.settings import get_all_settings
@@ -233,7 +234,7 @@ async def build_system_prompt(
     if not book_context:
         try:
             book_context = extract_text_up_to(
-                book.file_path, current_cfi, max_chars=FALLBACK_RAW_CHARS
+                await contents_epub(book), current_cfi, max_chars=FALLBACK_RAW_CHARS
             )
         except Exception:
             logger.warning(f"Failed to extract text from book {book.id}", exc_info=True)

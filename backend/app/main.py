@@ -128,6 +128,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # (The app, on an address of its own, reads a PDF in parts: this says
+    # how long the whole is.)
+    expose_headers=["Content-Range"],
 )
 
 app.include_router(auth.router)

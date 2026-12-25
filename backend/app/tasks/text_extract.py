@@ -26,6 +26,7 @@ async def _run_extract_book_text(book_id: str) -> None:
     from app.database import create_task_engine
     from app.models.book import Book
     from app.models.book_text import BookTextChunk
+    from app.services.book_files import contents_epub
     from app.services.epub_text import (
         classify_image_book,
         count_words_from_chunks,
@@ -72,12 +73,9 @@ async def _run_extract_book_text(book_id: str) -> None:
                     texts = [row[0] for row in chunk_texts_result.all()]
                     current_wc = count_words_from_texts(texts)
 
-                path_row = await db.execute(
-                    select(Book.file_path).where(Book.id == bid)
-                )
-                file_path = path_row.scalar_one_or_none()
                 try:
-                    is_image = await asyncio.to_thread(classify_image_book, file_path)
+                    contents = await contents_epub(await db.get_one(Book, bid))
+                    is_image = await asyncio.to_thread(classify_image_book, contents)
                 except Exception:
                     # Unreadable now, but its text was read once: a text
                     # book, which the reader can always show (NULL would
@@ -100,16 +98,15 @@ async def _run_extract_book_text(book_id: str) -> None:
                 return
 
             # Fresh extraction path
-            result = await db.execute(select(Book.file_path).where(Book.id == bid))
-            row = result.one_or_none()
-            if not row:
+            book = await db.get(Book, bid)
+            if not book:
                 logger.warning(f"Book {book_id} not found, skipping text extraction")
                 return
 
-            file_path = row[0]
             try:
+                contents = await contents_epub(book)
                 extracted = await asyncio.to_thread(
-                    extract_book_text, file_path, max_chars=10_000_000
+                    extract_book_text, contents, max_chars=10_000_000
                 )
             except Exception as exc:
                 # Corrupt/unreadable EPUB — classify and auto-report

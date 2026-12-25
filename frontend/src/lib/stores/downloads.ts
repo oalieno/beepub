@@ -30,6 +30,7 @@ import {
 export interface DownloadRequest {
   bookId: string;
   title: string;
+  format: string;
   known?: {
     isImageBook?: boolean | null;
     sectionWeights?: number[] | null;
@@ -66,6 +67,12 @@ function setState(bookId: string, state: DownloadState | null) {
 }
 
 const fileUrl = (bookId: string) => `${apiBase()}/books/${bookId}/file`;
+
+/** What the device library keeps. For a PDF that is the page EPUB the
+ *  reader reads, with the PDF inside. (Older servers have no such address,
+ *  and no PDFs.) */
+const offlineUrl = ({ bookId, format }: DownloadRequest) =>
+  format === "pdf" ? `${apiBase()}/books/${bookId}/offline` : fileUrl(bookId);
 
 /** Queue books for the local library. Books already on the device or
  *  already on their way are skipped; returns how many were queued. Each
@@ -121,7 +128,7 @@ async function pump(): Promise<void> {
         const outcome = await fetchToLibrary(job);
         updateTransfer(job.transferId, { status: outcome, progress: null });
       } catch (e) {
-        const { bookId, title, known } = job;
+        const { bookId, title, format, known } = job;
         const transferId = job.transferId;
         updateTransfer(transferId, {
           status: "failed",
@@ -129,7 +136,7 @@ async function pump(): Promise<void> {
           error: (e as Error).message,
           retry: () => {
             removeTransfer(transferId);
-            enqueueDownloads([{ bookId, title, known }]);
+            enqueueDownloads([{ bookId, title, format, known }]);
           },
         });
       }
@@ -149,7 +156,7 @@ async function fetchToLibrary(job: Job): Promise<"done" | "duplicate"> {
   );
   try {
     const entry = await downloadEpubToLibrary({
-      url: fileUrl(job.bookId),
+      url: offlineUrl(job),
       headers: getAuthHeader(),
       title: job.title,
       // The server's name for the book, not the one inside the file.
@@ -194,6 +201,7 @@ export async function shareBook(req: DownloadRequest): Promise<void> {
       url: fileUrl(req.bookId),
       headers: getAuthHeader(),
       title: req.title,
+      extension: req.format === "pdf" ? "pdf" : "epub",
       onProgress: (pct) =>
         setState(req.bookId, { state: "sharing", progress: pct }),
     });

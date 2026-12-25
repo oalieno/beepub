@@ -31,6 +31,7 @@ from app.services.access import (
     accessible_libraries_condition,
 )
 from app.services.auth import verify_password
+from app.services.book_files import file_type
 from app.services.book_search import tiered_book_search
 from app.services.credential_cache import CredentialCache
 
@@ -173,7 +174,7 @@ def _book_entry(feed: ET.Element, book: Book, base: str) -> None:
         entry,
         ACQUISITION_REL,
         f"{base}/books/{book.id}/file",
-        "application/epub+zip",
+        file_type(book)[0],
     )
     if book.cover_path:
         cover_href = f"{base}/books/{book.id}/cover"
@@ -394,10 +395,9 @@ async def opds_book_file(
     if not os.path.exists(book.file_path):
         raise errors.FILE_NOT_FOUND()
     title = book.title or book.epub_title or "book"
+    media_type, extension = file_type(book)
     return FileResponse(
-        book.file_path,
-        media_type="application/epub+zip",
-        filename=f"{title}.epub",
+        book.file_path, media_type=media_type, filename=f"{title}{extension}"
     )
 
 

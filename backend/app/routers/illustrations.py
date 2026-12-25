@@ -14,6 +14,7 @@ from app.models.illustration import Illustration
 from app.models.user import User
 from app.schemas.illustration import IllustrationCreate, IllustrationOut, StylePromptOut
 from app.services.access import get_accessible_book
+from app.services.book_files import contents_epub
 from app.services.gemini import get_style_prompts
 from app.services.storage import delete_file, get_illustration_path
 from app.tasks.illustration import generate_illustration
@@ -68,12 +69,13 @@ async def create_illustration(
     resolved_refs: list[dict] | None = None
     if body.reference_images:
         resolved_refs = []
+        contents = await contents_epub(book)
         for ref in body.reference_images:
             if ref.source == "epub":
                 # Validate path exists in the epub
                 import zipfile
 
-                with zipfile.ZipFile(book.file_path, "r") as zf:
+                with zipfile.ZipFile(contents, "r") as zf:
                     if ref.path not in zf.namelist():
                         raise HTTPException(
                             status_code=400,
@@ -82,7 +84,7 @@ async def create_illustration(
                 resolved_refs.append(
                     {
                         "type": "epub",
-                        "epub_path": book.file_path,
+                        "epub_path": contents,
                         "image_path": ref.path,
                     }
                 )

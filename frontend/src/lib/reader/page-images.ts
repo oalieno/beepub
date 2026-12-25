@@ -5,7 +5,15 @@
  */
 import type { BookLoader } from "./loaders/types";
 
-export class PageImageCache {
+/** Where the image pager gets its pictures: a book's image files (below),
+ *  or a PDF's pages as they are drawn (pdf.ts). */
+export interface PageImages {
+  get(path: string): Promise<string>;
+  prefetch(paths: readonly (string | null)[]): void;
+  destroy(): void;
+}
+
+export class PageImageCache implements PageImages {
   #loader: BookLoader;
   #capacity: number;
   #urls = new Map<string, string>();

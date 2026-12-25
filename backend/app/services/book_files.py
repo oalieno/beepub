@@ -1,10 +1,22 @@
 """What a book's row owns on disk and in the tables derived from its file."""
 
+import asyncio
+import os
+import uuid
+
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.book import Book
 from app.models.book_text import BookTextChunk
+from app.services.pdf_pages import make_page_epub
+from app.services.pdf_reading import make_reading_copy
+from app.services.storage import get_page_epub_path, get_reading_pdf_path
+
+
+def made_from_pdf(book_id: uuid.UUID) -> list[str]:
+    """What is kept beside a PDF. Made from it, and made again when gone."""
+    return [get_page_epub_path(book_id), get_reading_pdf_path(book_id)]
 
 
 def book_files(book: Book) -> list[str]:
@@ -14,11 +26,41 @@ def book_files(book: Book) -> list[str]:
     paths = []
     if book.calibre_id is None and book.file_path:
         paths.append(book.file_path)
+    if book.format == "pdf":
+        paths += made_from_pdf(book.id)
     if book.original_path:
         paths.append(book.original_path)
     if book.cover_path:
         paths.append(book.cover_path)
     return paths
+
+
+def file_type(book: Book) -> tuple[str, str]:
+    """The media type and the extension of the book's file."""
+    if book.format == "pdf":
+        return "application/pdf", ".pdf"
+    return "application/epub+zip", ".epub"
+
+
+async def contents_epub(book: Book) -> str:
+    """The EPUB to read what is in the book from: its file, or for a PDF
+    the one made of its pages — which is made again should it be gone."""
+    if book.format != "pdf":
+        return book.file_path
+    path = get_page_epub_path(book.id)
+    if not os.path.exists(path):
+        title = book.display_title or ""
+        await asyncio.to_thread(make_page_epub, book.file_path, path, title)
+    return path
+
+
+async def reading_pdf(book: Book) -> str:
+    """The PDF to read a PDF book from: the copy laid out for it, or the
+    book's file when there can be none."""
+    path = get_reading_pdf_path(book.id)
+    if not os.path.exists(path):
+        await asyncio.to_thread(make_reading_copy, book.file_path, path)
+    return path if os.path.getsize(path) else book.file_path
 
 
 async def invalidate_derived_text(db: AsyncSession, book: Book) -> None:

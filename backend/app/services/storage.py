@@ -225,6 +225,16 @@ def get_kept_epub_path(book_id: uuid.UUID) -> str:
     return str(Path(settings.books_dir) / f"{book_id}.original.epub")
 
 
+def get_page_epub_path(book_id: uuid.UUID) -> str:
+    """The EPUB made of a PDF's pages (services/pdf_pages)."""
+    return str(Path(settings.books_dir) / f"{book_id}.pages.epub")
+
+
+def get_reading_pdf_path(book_id: uuid.UUID) -> str:
+    """A PDF as the reader fetches it (services/pdf_reading)."""
+    return str(Path(settings.books_dir) / f"{book_id}.reading.pdf")
+
+
 def get_cover_path(book_id: uuid.UUID) -> str:
     return str(Path(settings.covers_dir) / f"{book_id}.jpg")
 

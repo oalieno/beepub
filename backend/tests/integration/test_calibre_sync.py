@@ -1,14 +1,18 @@
 """Syncing a linked Calibre library: what one bad book, and a Calibre
 that suddenly lists nothing, may and may not do to the rest."""
 
+import os
 import shutil
 import sqlite3
+import time
 import uuid
 from pathlib import Path
 
 import pytest
 
 from app.services import calibre
+from app.services.book_files import made_from_pdf
+from tests.factories.pdf import PdfPage, build_pdf
 from tests.integration.test_calibre_copy import (
     TITLES,
     _books,
@@ -220,3 +224,88 @@ async def test_a_library_whose_admin_is_gone_still_syncs(
     db.close()
     await calibre.sync_calibre_library(str(root), uuid.UUID(library_id), None)
     assert "燈塔月報" in _titles(await _books(admin_client, library_id))
+
+
+async def test_a_book_with_only_a_pdf_is_read_from_that(
+    admin_client,
+    tmp_path,
+    storage,  # noqa: F811
+):
+    """And one with an EPUB beside its PDF from the EPUB, also when that
+    comes later."""
+    root = _calibre_library(tmp_path / "calibre")
+    folder = next(root.glob("Misaki/*(3)"))
+    epub = next(folder.glob("*.epub"))
+    kept_epub = epub.read_bytes()
+    epub.unlink()
+    pdf = epub.with_suffix(".pdf")
+    pdf.write_bytes(build_pdf([PdfPage(["Salt."]), PdfPage(["Wind."])]))
+    beside = next(root.glob("Misaki/*(1)/*.epub")).with_suffix(".pdf")
+    beside.write_bytes(b"never opened")
+    db = sqlite3.connect(root / "metadata.db")
+    db.execute("UPDATE data SET format = 'PDF' WHERE book = 3")
+    db.execute(
+        "INSERT INTO data (book, format, name) VALUES (1, 'PDF', ?)", (beside.stem,)
+    )
+    db.commit()
+
+    library_id, books = await _linked(admin_client, root)
+    assert {b["calibre_id"]: b["format"] for b in books} == {
+        1: "epub",
+        2: "epub",
+        3: "pdf",
+    }
+    book = next(b for b in books if b["calibre_id"] == 3)
+    assert book["display_title"] == TITLES[2]
+    url = f"/api/books/{book['id']}/content/OEBPS"
+    pages = await admin_client.get(f"{url}/pages.json")
+    assert len(pages.json()["pages"]) == 2
+    assert (await admin_client.get(f"{url}/book.pdf")).status_code == 200
+    file = await admin_client.get(f"/api/books/{book['id']}/file")
+    assert file.content == pdf.read_bytes()
+    made = [Path(path) for path in made_from_pdf(uuid.UUID(book["id"]))]
+    assert [path.exists() for path in made] == [True, True]
+
+    # Another edition of the file: what was made of the old one goes.
+    pdf.write_bytes(build_pdf([PdfPage(["Salt."])] * 3))
+    os.utime(pdf, (time.time() + 60,) * 2)
+    db.execute("UPDATE books SET last_modified = '2099-01-01T00:00:00+00:00'")
+    db.commit()
+    await _sync(admin_client, root, library_id)
+    pages = await admin_client.get(f"{url}/pages.json")
+    assert len(pages.json()["pages"]) == 3
+    assert not made[1].exists()
+
+    epub.write_bytes(kept_epub)
+    db.execute(
+        "INSERT INTO data (book, format, name) VALUES (3, 'EPUB', ?)", (epub.stem,)
+    )
+    db.commit()
+    db.close()
+    status = await _sync(admin_client, root, library_id)
+    assert status["updated"] >= 1
+    again = next(
+        b for b in await _books(admin_client, library_id) if b["calibre_id"] == 3
+    )
+    assert (again["id"], again["format"]) == (book["id"], "epub")
+    assert not any(path.exists() for path in made)
+
+
+async def test_a_pdf_that_does_not_open_does_not_cost_the_others(
+    admin_client,
+    tmp_path,
+    storage,  # noqa: F811
+):
+    root = _calibre_library(tmp_path / "calibre")
+    epub = next(root.glob("Misaki/*(3)/*.epub"))
+    epub.unlink()
+    epub.with_suffix(".pdf").write_bytes(build_pdf(password="dusk"))
+    db = sqlite3.connect(root / "metadata.db")
+    db.execute("UPDATE data SET format = 'PDF' WHERE book = 3")
+    db.commit()
+    db.close()
+    library_id, books = await _linked(admin_client, root)
+    assert _titles(books) == sorted(TITLES[:2])
+    status = await calibre.get_sync_status(uuid.UUID(library_id))
+    assert (status["added"], status["skipped"]) == (2, 1)
+    assert "password" in status["errors"][0]

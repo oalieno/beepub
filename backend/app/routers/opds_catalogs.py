@@ -59,6 +59,7 @@ FEED_ACCEPT = (
 # Acquisition types we ingest, by the suffix the upload path dispatches on.
 _TYPE_SUFFIXES = {
     "application/epub+zip": ".epub",
+    "application/pdf": ".pdf",
     "application/x-mobipocket-ebook": ".mobi",
     "application/x-mobi8-ebook": ".azw3",
     "application/vnd.amazon.ebook": ".azw3",
