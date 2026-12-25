@@ -10,8 +10,9 @@
  * next turn went to the next chapter.
  *
  * The rendered copy of each section has those boxes opened before its
- * first layout. Only inline styles are written, so every CFI reads the
- * section as before.
+ * first layout, and with them two more things a page cannot hold: a body
+ * taken out of the flow, and code kept on lines wider than the page. Only
+ * inline styles are written, so every CFI reads the section as before.
  */
 
 /** A box with less text than this fits a page, and is left as the book
@@ -19,12 +20,19 @@
  *  with the source's own line breaks and indents. */
 const LONG_TEXT = 200;
 
+/** A line of code no longer than this fits any page. */
+const SHORT_LINE = 20;
+
 const SKIP = new Set(["style", "script", "svg", "math"]);
 
 export function openBoxes(doc: Document) {
   const win = doc.defaultView;
   if (!win) return;
-  const mode = win.getComputedStyle(doc.body).writingMode;
+  const body = win.getComputedStyle(doc.body);
+  const mode = body.writingMode;
+  if (body.position === "absolute" || body.position === "fixed")
+    settleBody(doc.body);
+  wrapCode(doc, win);
 
   const visit = (el: Element) => {
     if (SKIP.has(el.localName)) return;
@@ -33,6 +41,29 @@ export function openBoxes(doc: Document) {
     for (const child of Array.from(el.children)) visit(child);
   };
   visit(doc.body);
+}
+
+/** Out of the flow a body is measured against its frame, which is as wide
+ *  as all of the section's pages: `width: 100%` (the covers of web-reader
+ *  exports) put a picture in the middle of two pages, half on each. */
+function settleBody(body: HTMLElement) {
+  body.style.setProperty("position", "relative", "important");
+  body.style.setProperty("inset", "auto", "important");
+}
+
+/** Code is broken where a line does not fit. Books keep its lines whole to
+ *  be scrolled sideways; on a page the rest of the line is lost. (What fits
+ *  cannot be measured yet, and changes with the size of the type.) */
+function wrapCode(doc: Document, win: Window) {
+  for (const el of Array.from(
+    doc.querySelectorAll<HTMLElement>("pre, pre code"),
+  )) {
+    const lines = (el.textContent ?? "").split("\n");
+    if (!lines.some((line) => line.length > SHORT_LINE)) continue;
+    if (win.getComputedStyle(el).whiteSpace === "pre")
+      el.style.setProperty("white-space", "pre-wrap", "important");
+    el.style.setProperty("overflow-wrap", "anywhere", "important");
+  }
 }
 
 function open(el: HTMLElement, style: CSSStyleDeclaration, mode: string) {
@@ -58,8 +89,8 @@ function open(el: HTMLElement, style: CSSStyleDeclaration, mode: string) {
   if (scrolls) {
     set("height", "auto");
     set("max-height", "none");
-    // Code scrolled sideways: its long lines wrap instead of running on
-    // over the next page.
+    // Lines scrolled sideways wrap instead of running on over the next
+    // page.
     if (style.whiteSpace === "pre") set("white-space", "pre-wrap");
   }
 }

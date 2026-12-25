@@ -29,6 +29,15 @@ const EDGES_BOOK: Fixture = {
 };
 const [COVER, PLATE, FRAMED, HANGING, TRAILING] = [0, 1, 2, 3, 4];
 
+/** As web-reader exports are made: a cover whose body is set out of the
+ *  flow, `width: 100%`, the picture in a table cell; and code the book
+ *  keeps on lines wider than a phone. */
+const EXPORTED_BOOK: Fixture = {
+  file: "e2e-web-export-book.epub",
+  title: "The Paper Lighthouse Logbook",
+  readyText: "",
+};
+
 async function goTo(page: Page, index: number) {
   await page.evaluate(
     (i) => window.__beepubReaderNG.core.goTo(i) as Promise<unknown>,
@@ -146,4 +155,50 @@ test("a picture follows the page it is on, whatever page came before", async ({
       })
       .toEqual({ count: 1, past: true });
   }
+});
+
+for (const [name, viewport] of Object.entries({
+  "a wide window": { width: 1600, height: 1000 },
+  "a phone": { width: 390, height: 780 },
+}))
+  test(`a web export's cover is on one page and its code within the pages (${name})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const id = await seedFixture(page.request, EXPORTED_BOOK);
+    await resetProgress(page.request, id);
+    await openBook(page, id, { turn: "fade" }, EXPORTED_BOOK);
+    await goTo(page, 0);
+    expect(await pages(page)).toMatchObject({ count: 1, blank: [] });
+    expect((await pages(page)).past).toBeLessThanOrEqual(1);
+    await goTo(page, 1);
+    expect((await pages(page)).past).toBeLessThanOrEqual(1);
+  });
+
+test("a web export's cover and code are within the strip on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const id = await seedFixture(page.request, EXPORTED_BOOK);
+  await resetProgress(page.request, id);
+  await openBook(page, id, { turn: "scroll" }, EXPORTED_BOOK);
+  const widest = (index: number) =>
+    page.evaluate((index) => {
+      const at = window.__beepubReaderNG.core
+        .getContents()
+        .find((c: { index: number }) => c.index === index);
+      if (!at) return null;
+      const doc: Document = at.doc;
+      const range = doc.createRange();
+      const rects = Array.from(doc.querySelectorAll("img, pre, p")).flatMap(
+        (el) => {
+          if (el.localName === "img") return [el.getBoundingClientRect()];
+          range.selectNodeContents(el);
+          return Array.from(range.getClientRects());
+        },
+      );
+      return Math.round(Math.max(...rects.map((r) => r.right)));
+    }, index);
+  for (const index of [0, 1])
+    await expect.poll(() => widest(index)).toBeLessThanOrEqual(390);
 });
