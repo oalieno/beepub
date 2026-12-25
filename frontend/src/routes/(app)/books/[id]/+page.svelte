@@ -5,7 +5,6 @@
   import { keyboardVisible } from "#lib/stores/keyboard.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { booksApi } from "#lib/api/books.ts";
-  import { isConvertedFormat } from "#lib/bookFormats.ts";
   import { beepubSync } from "#lib/reading/beepub.ts";
   import { worksApi } from "#lib/api/works.ts";
   import { coverUrl } from "#lib/api/client.ts";
@@ -39,7 +38,6 @@
     X,
     Star,
     BookCopy,
-    FileText,
   } from "@lucide/svelte";
   import BackButton from "#lib/components/BackButton.svelte";
   import { isNative } from "#lib/platform.ts";
@@ -90,10 +88,6 @@
   // Physical books have no file: no reader, no download — tracking is
   // status/rating/notes only (a percentage is meaningless for paper).
   let isPhysical = $derived(book?.format === "physical");
-  // Uploaded in another format and converted at ingest: the file behind the
-  // book is the EPUB, and the source is offered separately (its ⋯ menu).
-  let isConverted = $derived(isConvertedFormat(book?.format ?? ""));
-  let sourceFormat = $derived((book?.format ?? "").toUpperCase());
   let isPdf = $derived(book?.format === "pdf");
   let externalMeta = $state<ExternalMetadataOut[]>([]);
   let bookHighlights = $state<HighlightOut[]>([]);
@@ -455,16 +449,6 @@
             >
               <BookCopy size={14} />
               {m.physical_badge()}
-            </button>
-          {/if}
-          {#if isConverted || isPdf}
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 mt-2 mr-2 px-3 py-1 bg-secondary rounded-full text-sm text-muted-foreground hover:text-foreground transition-colors"
-              onclick={() => filterInLibrary("format", book?.format ?? "")}
-            >
-              <FileText size={14} />
-              {isPdf ? "PDF" : m.converted_badge({ format: sourceFormat })}
             </button>
           {/if}
           {#if editions.length > 0}

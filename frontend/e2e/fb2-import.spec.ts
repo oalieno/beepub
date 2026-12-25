@@ -50,7 +50,7 @@ test("the detail page offers the original FB2", async ({ page }) => {
   const bookId = await seedFixture(page.request, FB2_BOOK);
   await page.goto(`/books/${bookId}`);
   await expect(
-    page.getByRole("button", { name: "Imported from FB2" }),
+    page.getByRole("button", { name: "FB2", exact: true }),
   ).toBeVisible();
 
   await page.getByTitle("More actions").click();

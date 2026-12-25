@@ -64,7 +64,7 @@ test("the detail page offers the original TXT", async ({ page }) => {
   const bookId = await seedFixture(page.request, TXT_BOOK);
   await page.goto(`/books/${bookId}`);
   await expect(
-    page.getByRole("button", { name: "Imported from TXT" }),
+    page.getByRole("button", { name: "TXT", exact: true }),
   ).toBeVisible();
 
   await page.getByTitle("More actions").click();

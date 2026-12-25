@@ -85,9 +85,7 @@ for (const { fixture, format, title, direction, pages, signature } of [
   test(`the detail page offers the original ${name}`, async ({ page }) => {
     const bookId = await seedFixture(page.request, fixture);
     await page.goto(`/books/${bookId}`);
-    await expect(
-      page.getByRole("button", { name: `Imported from ${name}` }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
 
     await page.getByTitle("More actions").click();
     const downloadEvent = page.waitForEvent("download");

@@ -88,7 +88,7 @@ test("the detail page offers the original AZW3", async ({ page }) => {
   const bookId = await seedFixture(page.request, AZW3_BOOK);
   await page.goto(`/books/${bookId}`);
   await expect(
-    page.getByRole("button", { name: "Imported from AZW3" }),
+    page.getByRole("button", { name: "AZW3", exact: true }),
   ).toBeVisible();
 
   await page.getByTitle("More actions").click();

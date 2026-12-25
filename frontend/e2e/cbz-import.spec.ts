@@ -78,7 +78,7 @@ test("the detail page offers the original CBZ", async ({ page }) => {
   const bookId = await seedFixture(page.request, CBZ_BOOK);
   await page.goto(`/books/${bookId}`);
   await expect(
-    page.getByRole("button", { name: "Imported from CBZ" }),
+    page.getByRole("button", { name: "CBZ", exact: true }),
   ).toBeVisible();
 
   await page.getByTitle("More actions").click();

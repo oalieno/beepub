@@ -298,6 +298,22 @@
         <span class="text-foreground font-medium">{book.epub_isbn}</span>
       </div>
     {/if}
+    <!-- As it was uploaded, whatever the file is now. (A paper book has none:
+         its badge under the title says so.) -->
+    {#if book.format !== "physical"}
+      <div>
+        <span class="text-muted-foreground block text-xs mb-0.5"
+          >{m.book_format()}</span
+        >
+        <button
+          type="button"
+          class="text-foreground font-medium hover:text-primary transition-colors"
+          onclick={() => onfilter("format", book.format)}
+        >
+          {book.format.toUpperCase()}
+        </button>
+      </div>
+    {/if}
     {#if book.file_size != null}
       <div>
         <span class="text-muted-foreground block text-xs mb-0.5"
