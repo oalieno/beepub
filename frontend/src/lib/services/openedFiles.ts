@@ -12,6 +12,7 @@
 import { writable } from "svelte/store";
 
 import { isLocalMode } from "#lib/api/client.ts";
+import { UPLOAD_FORMATS } from "#lib/bookFormats.ts";
 import * as m from "#lib/paraglide/messages.js";
 import {
   addTransfer,
@@ -23,8 +24,8 @@ import {
 const INBOX = "opened-books";
 export const OPENED_FILE_EVENT = "beepubFileOpened";
 
-/** What the server's upload accepts (the library upload dialog's list). */
-export const SERVER_FORMATS = [".epub", ".txt", ".mobi", ".azw3", ".cbz"];
+/** What the server's upload accepts. */
+export const SERVER_FORMATS = UPLOAD_FORMATS.map((format) => `.${format}`);
 /** What the device library reads. */
 export const DEVICE_FORMATS = [".epub"];
 

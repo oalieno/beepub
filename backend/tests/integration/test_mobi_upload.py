@@ -87,4 +87,4 @@ async def test_garbage_and_unknown_suffixes_are_rejected(admin_client, library_i
         data={"library_id": library_id},
     )
     assert response.status_code == 400
-    assert "AZW3 or CBZ" in response.json()["detail"]
+    assert response.json()["code"] == "upload_format"

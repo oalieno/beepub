@@ -1,13 +1,14 @@
-"""Build small comic archives in memory: numbered page images and an
-optional ComicInfo.xml, the way CBZ tools write them."""
+"""Build small comics in memory: numbered page images and an optional
+ComicInfo.xml, the way comic tools write them."""
 
 from __future__ import annotations
 
 import io
-import zipfile
 from xml.sax.saxutils import escape
 
 from PIL import Image, ImageDraw, ImageFont
+
+from tests.factories.archives import Files, pack_zip
 
 PORTRAIT = (800, 1200)
 LANDSCAPE = (1600, 1200)
@@ -65,23 +66,23 @@ def comic_info_xml(
     ).encode()
 
 
-def build_cbz(
+def comic_files(
     pages: list[tuple[int, int]] | int = 5,
     *,
     comic_info: bytes | None = None,
     names: list[str] | None = None,
-    extra: dict[str, bytes] | None = None,
-) -> bytes:
-    """A CBZ with ``pages`` numbered images (a count, or one size per page).
-    ``names`` overrides the entry names, e.g. to test ordering."""
+    extra: Files | None = None,
+) -> Files:
+    """The files of a comic with ``pages`` numbered images (a count, or one
+    size per page). ``names`` overrides their names, e.g. to test ordering."""
     sizes = [PORTRAIT] * pages if isinstance(pages, int) else pages
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        if comic_info is not None:
-            zf.writestr("ComicInfo.xml", comic_info)
-        for i, size in enumerate(sizes, start=1):
-            name = names[i - 1] if names else f"pages/{i:03d}.jpg"
-            zf.writestr(name, page_image(i, size))
-        for name, data in (extra or {}).items():
-            zf.writestr(name, data)
-    return buf.getvalue()
+    files = {} if comic_info is None else {"ComicInfo.xml": comic_info}
+    for i, size in enumerate(sizes, start=1):
+        name = names[i - 1] if names else f"pages/{i:03d}.jpg"
+        files[name] = page_image(i, size)
+    return files | (extra or {})
+
+
+def build_cbz(pages: list[tuple[int, int]] | int = 5, **files) -> bytes:
+    """A CBZ of these files (see ``comic_files``)."""
+    return pack_zip(comic_files(pages, **files))

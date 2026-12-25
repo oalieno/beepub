@@ -166,7 +166,7 @@
     pages: PageEntry[] | null;
   } | null>(null);
   /** Two ways in: the OPF declares pre-paginated (bought manga, packed
-   *  CBZ) and the library has not found the book to be text, or the
+   *  comic) and the library has not found the book to be text, or the
    *  library classified the book an image book and every page that says
    *  nothing turns out to hold a picture — an image-only EPUB that never
    *  declared its layout. Its text pages without a picture (contents,

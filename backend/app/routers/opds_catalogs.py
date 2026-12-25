@@ -63,6 +63,11 @@ _TYPE_SUFFIXES = {
     "application/vnd.amazon.ebook": ".azw3",
     "application/vnd.comicbook+zip": ".cbz",
     "application/x-cbz": ".cbz",
+    "application/vnd.comicbook-rar": ".cbr",
+    "application/x-cbr": ".cbr",
+    "application/x-cb7": ".cb7",
+    # What Calibre-Web calls a CB7.
+    "application/x-7z-compressed": ".cb7",
     "text/plain": ".txt",
 }
 
@@ -388,7 +393,7 @@ async def import_book(
             if existing:
                 return ImportOut(status="duplicate", book=existing)
 
-        # The TXT path takes its title hint from the file name.
+        # (A TXT or a comic without a title of its own takes the file's name.)
         filename = f"{_safe_stem(body.title or Path(name or '').stem)}{suffix}"
         with open(tmp, "rb") as f:
             upload = UploadFile(file=f, filename=filename)

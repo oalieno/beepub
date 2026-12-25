@@ -47,9 +47,9 @@ who have never used Calibre.
 
 ### Automatic conversion
 
-Upload **EPUB, MOBI, AZW3, TXT or CBZ**. Everything becomes EPUB on the way
-in, so a Kindle book gets the same highlights, search, offline reading and
-KOReader sync as any other. The original file is kept.
+Upload **EPUB, MOBI, AZW3, TXT, CBZ, CBR or CB7**. Everything becomes EPUB
+on the way in, so a Kindle book gets the same highlights, search, offline
+reading and KOReader sync as any other. The original file is kept.
 
 ### Fast with large libraries
 

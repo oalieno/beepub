@@ -45,6 +45,7 @@
   } from "#lib/types.ts";
   import { toastStore } from "#lib/stores/toast.ts";
   import { booksApi } from "#lib/api/books.ts";
+  import { isConvertedFormat } from "#lib/bookFormats.ts";
   import { UserRole } from "#lib/types.ts";
 
   // "Most relevant" exists only while there is a query to be relevant to.
@@ -1019,7 +1020,7 @@
       >
         {filterFormat === "physical"
           ? m.physical_badge()
-          : ["txt", "mobi", "azw3", "cbz"].includes(filterFormat)
+          : isConvertedFormat(filterFormat)
             ? m.converted_badge({ format: filterFormat.toUpperCase() })
             : filterFormat}
         <X size={12} />

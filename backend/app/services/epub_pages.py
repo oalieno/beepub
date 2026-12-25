@@ -1,7 +1,7 @@
 """The page manifest of an EPUB: its spine, one entry per page, with the
 image each page shows. This is what an image pager reads instead of
-laying the XHTML out — a comic packed from a CBZ and a bought image-only
-manga EPUB both come out as the same list.
+laying the XHTML out — a comic packed from its archive and a bought
+image-only manga EPUB both come out as the same list.
 """
 
 from __future__ import annotations

@@ -123,7 +123,9 @@ LIBRARY_NOT_FOUND = Problem("library_not_found", 404, "Library not found")
 NO_METADATA_DB = Problem("no_metadata_db", 400, "No metadata.db found at path")
 NOT_CALIBRE = Problem("not_calibre", 400, "Not a Calibre library")
 UPLOAD_FORMAT = Problem(
-    "upload_format", 415, "Only EPUB, TXT, MOBI, AZW3 or CBZ files are supported"
+    "upload_format",
+    415,
+    "Only EPUB, MOBI, AZW3, TXT, CBZ, CBR or CB7 files are supported",
 )
 UPLOAD_DRM = Problem("upload_drm", 400, "The book is DRM-protected")
 TXT_EMPTY = Problem("txt_empty", 400, "The TXT file has no text")

@@ -79,6 +79,7 @@
   import { worksApi } from "#lib/api/works.ts";
   import { bookshelvesApi } from "#lib/api/bookshelves.ts";
   import { librariesApi } from "#lib/api/libraries.ts";
+  import { isConvertedFormat } from "#lib/bookFormats.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { toastStore } from "#lib/stores/toast.ts";
   import { confirmDialog } from "#lib/stores/confirm.ts";
@@ -193,14 +194,11 @@
     }
   }
 
-  // A copy as uploaded: the source of a converted format (TXT/MOBI/AZW3/
-  // CBZ, whose book is the EPUB made at ingest), or an EPUB as it was
-  // before conversion to Traditional. Web only — the app's "download to
-  // phone" wants the EPUB.
+  // A copy as uploaded: the source of a converted format (whose book is
+  // the EPUB made at ingest), or an EPUB as it was before conversion to
+  // Traditional. Web only — the app's "download to phone" wants the EPUB.
   function hasOriginal(b: BookOut): boolean {
-    return (
-      ["txt", "mobi", "azw3", "cbz"].includes(b.format) || !!b.has_original
-    );
+    return isConvertedFormat(b.format) || !!b.has_original;
   }
 
   let actionGroups = $derived.by((): BookAction[][] => {

@@ -10,6 +10,7 @@ from PIL import Image
 from app.database import engine
 from app.routers import opds_catalogs
 from app.services.opds_fetch import OpdsFetcher
+from tests.factories.comic import build_cbz
 from tests.factories.epub import build_epub
 from tests.integration.util import create_library
 
@@ -63,6 +64,12 @@ def upstream(monkeypatch):
                     "content-type": "application/octet-stream",
                     "content-disposition": 'attachment; filename="almanac.epub"',
                 },
+            )
+        if path == "/download/comic":
+            return httpx.Response(
+                200,
+                content=build_cbz(2),
+                headers={"content-type": "application/octet-stream"},
             )
         return httpx.Response(404)
 
@@ -202,6 +209,36 @@ async def test_import_adds_the_book_once(admin_client, upstream):
     again = await admin_client.post(path, json=body)
     assert again.json() == {"status": "duplicate", "book": again.json()["book"]}
     assert again.json()["book"]["id"] == book["id"]
+
+
+@pytest.mark.parametrize(
+    ("declared", "extension"),
+    [
+        ("application/vnd.comicbook+zip", "cbz"),
+        ("application/x-cbz", "cbz"),
+        ("application/vnd.comicbook-rar", "cbr"),
+        ("application/x-cbr", "cbr"),
+        ("application/x-cb7", "cb7"),
+        ("application/x-7z-compressed", "cb7"),
+    ],
+)
+async def test_a_comic_is_known_by_the_type_the_feed_declares(
+    admin_client, upstream, declared, extension
+):
+    catalog = await _add(admin_client)
+    response = await admin_client.post(
+        f"/api/opds-catalogs/{catalog['id']}/import",
+        json={
+            "url": "https://books.example.org/download/comic",
+            "library_id": await create_library(admin_client),
+            "title": "Harbour Crane Comics 3",
+            "type": declared,
+        },
+    )
+    assert response.status_code == 200, response.text
+    book = response.json()["book"]
+    assert book["format"] == extension
+    assert book["epub_title"] == "Harbour Crane Comics 3"
 
 
 async def test_import_needs_upload_permission(admin_client, user_client, upstream):

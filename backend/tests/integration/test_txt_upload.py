@@ -105,10 +105,7 @@ async def test_unsupported_and_empty_uploads_are_rejected(admin_client, library_
         data={"library_id": library_id},
     )
     assert response.status_code == 400
-    assert (
-        response.json()["detail"]
-        == "Only EPUB, TXT, MOBI, AZW3 or CBZ files are supported"
-    )
+    assert response.json()["code"] == "upload_format"
 
     response = await admin_client.post(
         "/api/books",

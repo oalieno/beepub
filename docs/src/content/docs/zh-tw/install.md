@@ -24,7 +24,7 @@ docker compose up -d
 
 ## 加入書籍
 
-建立書庫後，進入書庫並上傳 EPUB、MOBI、AZW3、TXT 或 CBZ 檔案。
+建立書庫後，進入書庫並上傳 EPUB、MOBI、AZW3、TXT、CBZ、CBR 或 CB7 檔案。
 
 若要使用現有的 Calibre 書庫，請參考 [Calibre](/zh-tw/calibre/)。BeePub 直接從原位置讀取，不會寫入 Calibre 書庫。
 

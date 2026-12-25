@@ -15,7 +15,6 @@ import asyncio
 import logging
 import os
 import uuid
-import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,9 +28,11 @@ from app.models.book import Book
 from app.models.library import LibraryBook
 from app.models.user import User, UserRole
 from app.services.access import get_accessible_library
+from app.services.archive_limits import ArchiveTooLargeError, refuse_oversized_zip
 from app.services.background import enqueue_after_commit
 from app.services.book_files import book_files
-from app.services.cbz2epub import CbzError, convert_cbz_to_epub
+from app.services.comic2epub import convert_comic_to_epub
+from app.services.comic_archive import ComicError
 from app.services.epub_parser import extract_cover, parse_epub_metadata
 from app.services.mobi2epub import DrmProtectedError, convert_mobi_to_epub
 from app.services.partial_md5 import compute_partial_md5
@@ -57,8 +58,8 @@ class _Recipe:
 
     # Said to the uploader when the file cannot be read as this format.
     invalid: str
-    # Makes the EPUB from what was uploaded (source, epub, title hint).
-    # None: the upload is the EPUB.
+    # Makes the EPUB from what was uploaded (source, epub, title hint: the
+    # uploaded file's name). None: the upload is the EPUB.
     convert: Callable[[str, str, str], None] | None = None
     # Whether the EPUB may carry a cover to take out.
     cover: bool = True
@@ -72,28 +73,30 @@ def _from_mobi(source: str, epub: str, _hint: str) -> None:
     convert_mobi_to_epub(source, epub)
 
 
-def _from_cbz(source: str, epub: str, _hint: str) -> None:
-    convert_cbz_to_epub(source, epub)
+def _comic(invalid: str) -> _Recipe:
+    """A comic has no text: it is classified an image book here, so the
+    text pipeline never picks it up."""
+    return _Recipe(
+        invalid=invalid,
+        convert=convert_comic_to_epub,
+        script=False,
+        fields={"word_count": 0, "is_image_book": True},
+    )
 
 
 _MOBI = _Recipe(invalid="Invalid MOBI file", convert=_from_mobi)
 
 _RECIPES: dict[str, _Recipe] = {
     ".epub": _Recipe(invalid="Invalid EPUB file"),
-    # (A TXT has no cover; its title comes from the file's name.)
+    # (A TXT has no cover.)
     ".txt": _Recipe(
         invalid="Invalid TXT file", convert=convert_txt_to_epub, cover=False
     ),
     ".mobi": _MOBI,
     ".azw3": _MOBI,
-    # A comic has no text: it is classified an image book here, so the
-    # text pipeline never picks it up.
-    ".cbz": _Recipe(
-        invalid="Invalid CBZ file",
-        convert=_from_cbz,
-        script=False,
-        fields={"word_count": 0, "is_image_book": True},
-    ),
+    ".cbz": _comic("Invalid CBZ file"),
+    ".cbr": _comic("Invalid CBR file"),
+    ".cb7": _comic("Invalid CB7 file"),
 }
 
 UPLOAD_SUFFIXES = tuple(_RECIPES)
@@ -142,35 +145,6 @@ def _is_simplified(file_path: str) -> bool:
         return False
 
 
-# What an uploaded archive may unpack to. An upload is at most 500 MB, so
-# an honest book stays far below this; a file built to expand without
-# end (a few kilobytes that unpack to gigabytes) does not.
-MAX_UNPACKED_SIZE = 4 * 1024**3
-MAX_UNPACKED_ENTRY = 1024**3
-MAX_ARCHIVE_ENTRIES = 100_000
-
-
-class ArchiveTooLargeError(Exception):
-    pass
-
-
-def _refuse_oversized_archive(path: str) -> None:
-    """Refuse an archive (EPUB and CBZ are zip files) by the sizes its
-    directory declares, before anything in it is unpacked. Reading an
-    entry never yields more than it declared, so the declaration is a
-    true bound."""
-    if not zipfile.is_zipfile(path):
-        return
-    with zipfile.ZipFile(path) as archive:
-        entries = archive.infolist()
-    if (
-        len(entries) > MAX_ARCHIVE_ENTRIES
-        or any(e.file_size > MAX_UNPACKED_ENTRY for e in entries)
-        or sum(e.file_size for e in entries) > MAX_UNPACKED_SIZE
-    ):
-        raise ArchiveTooLargeError(path)
-
-
 def _rejection(exc: Exception, recipe: _Recipe) -> HTTPException | None:
     """What the uploader is told, when the reason is one we know how to
     say. ``None`` otherwise: they hear only "not a file of this kind" and
@@ -179,7 +153,7 @@ def _rejection(exc: Exception, recipe: _Recipe) -> HTTPException | None:
         return errors.TXT_EMPTY()
     if isinstance(exc, DrmProtectedError):
         return errors.UPLOAD_DRM()
-    if isinstance(exc, CbzError):
+    if isinstance(exc, ComicError):
         return HTTPException(status_code=400, detail=str(exc))
     if isinstance(exc, ArchiveTooLargeError):
         return HTTPException(
@@ -215,7 +189,7 @@ async def ingest_upload(
     try:
         # Conversion and parsing are blocking zip/XML work — kept off the
         # event loop (a bulk upload would otherwise stall every request).
-        await asyncio.to_thread(_refuse_oversized_archive, original_path or file_path)
+        await asyncio.to_thread(refuse_oversized_zip, original_path or file_path)
         if recipe.convert:
             await asyncio.to_thread(
                 recipe.convert,

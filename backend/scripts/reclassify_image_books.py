@@ -6,7 +6,7 @@ items are picture pages (app.services.epub_text.SpinePictures), which
 only the file can tell: a picture page has no text chunk. This opens the
 file of every book still classed text with under 5000 words and sets
 is_image_book on those the rule finds image books. Books already classed
-image books (CBZ imports, pure-image EPUBs) are not touched, and no book
+image books (comic archives, pure-image EPUBs) are not touched, and no book
 is turned from an image book into text.
 
 --dry-run lists every candidate and what the rule makes of it, in a

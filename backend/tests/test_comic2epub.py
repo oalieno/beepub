@@ -1,32 +1,45 @@
-"""CBZ → pre-paginated EPUB: pages in natural order, ComicInfo into the
-OPF, first page as cover, and a page manifest the pager can read."""
+"""CBZ, CBR, CB7 → pre-paginated EPUB: pages in natural order, ComicInfo
+into the OPF, first page as cover, and a page manifest the pager can read."""
 
+import io
+import random
+import tracemalloc
 import zipfile
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
-from app.services.cbz2epub import (
-    CbzError,
-    convert_cbz_to_epub,
-    natural_key,
-    read_comic_info,
-)
+from app.services.archive_limits import ArchiveTooLargeError
+from app.services.comic2epub import convert_comic_to_epub, read_comic_info
+from app.services.comic_archive import ComicError
 from app.services.epub_pages import read_page_manifest
 from app.services.epub_parser import extract_cover, parse_epub_metadata
 from app.services.epub_text import extract_full_text
-from tests.factories.cbz import LANDSCAPE, PORTRAIT, build_cbz, comic_info_xml
+from tests.factories.archives import PACKERS, pack_rar5
+from tests.factories.comic import (
+    LANDSCAPE,
+    PORTRAIT,
+    build_cbz,
+    comic_files,
+    comic_info_xml,
+)
 
 
-def _convert(data: bytes, tmp_path: Path, name="book.cbz") -> Path:
-    src = tmp_path / name
+def _convert(data: bytes, tmp_path: Path, hint="violin platform") -> Path:
+    src = tmp_path / "book.cbz"
     src.write_bytes(data)
     out = tmp_path / "book.epub"
-    convert_cbz_to_epub(str(src), str(out))
+    convert_comic_to_epub(str(src), str(out), hint)
     return out
 
 
-def test_manga_cbz_becomes_a_right_to_left_fixed_layout_epub(tmp_path):
+def _title(epub: Path) -> str:
+    return parse_epub_metadata(str(epub))["epub_title"]
+
+
+@pytest.mark.parametrize("kind", PACKERS)
+def test_manga_becomes_a_right_to_left_fixed_layout_epub(tmp_path, kind):
     info = comic_info_xml(
         title="月台小提琴手 第1話",
         series="月台小提琴手",
@@ -40,7 +53,7 @@ def test_manga_cbz_becomes_a_right_to_left_fixed_layout_epub(tmp_path):
         manga="YesAndRightToLeft",
     )
     pages = [PORTRAIT, PORTRAIT, LANDSCAPE, PORTRAIT]
-    out = _convert(build_cbz(pages, comic_info=info), tmp_path)
+    out = _convert(PACKERS[kind](comic_files(pages, comic_info=info)), tmp_path)
 
     with zipfile.ZipFile(out) as zf:
         names = zf.namelist()
@@ -85,9 +98,10 @@ def test_manga_cbz_becomes_a_right_to_left_fixed_layout_epub(tmp_path):
     assert all(p.linear and p.spread is None for p in manifest.pages)
 
 
-def test_pages_sort_naturally_and_junk_entries_are_skipped(tmp_path):
-    names = ["10.jpg", "2.jpg", "1.jpg", "vol1/3.png", "vol1/11.jpg"]
-    data = build_cbz(
+@pytest.mark.parametrize("kind", PACKERS)
+def test_pages_sort_naturally_and_junk_entries_are_skipped(tmp_path, kind):
+    names = ["10.jpg", "2.jpg", "1.jpg", "vol1/3.jpeg", "vol1/11.jpg"]
+    files = comic_files(
         [PORTRAIT] * 5,
         names=names,
         extra={
@@ -97,23 +111,64 @@ def test_pages_sort_naturally_and_junk_entries_are_skipped(tmp_path):
             "broken.jpg": b"not really an image",
         },
     )
-    out = _convert(data, tmp_path, "月台小提琴手.cbz")
+    out = _convert(PACKERS[kind](files), tmp_path)
+    manifest = read_page_manifest(str(out))
     with zipfile.ZipFile(out) as zf:
         opf = zf.read("OEBPS/content.opf").decode()
-        images = sorted(n for n in zf.namelist() if n.startswith("OEBPS/images/"))
-    # The order is 1, 2, 3, 10, 11 — broken.jpg (unreadable) is dropped.
-    assert images == [
-        "OEBPS/images/0001.jpg",
-        "OEBPS/images/0002.jpg",
-        "OEBPS/images/0003.jpg",
-        "OEBPS/images/0004.png",
-        "OEBPS/images/0005.jpg",
-    ]
-    # Without ComicInfo the title is the file name.
-    assert "<dc:title>月台小提琴手</dc:title>" in opf
+        images = {n for n in zf.namelist() if n.startswith("OEBPS/images/")}
+        # broken.jpg (unreadable) is dropped.
+        assert [zf.read(page.image) for page in manifest.pages] == [
+            files[name]
+            for name in ("1.jpg", "2.jpg", "10.jpg", "vol1/3.jpeg", "vol1/11.jpg")
+        ]
+        assert extract_cover(str(out), str(tmp_path / "cover.jpg"))
+    assert images == {f"OEBPS/images/{i:04d}.jpg" for i in range(1, 6)}
     assert "<dc:language>und</dc:language>" in opf
     assert "page-progression-direction" not in opf
-    assert read_page_manifest(str(out)).direction == "default"
+    assert manifest.direction == "default"
+
+
+def test_a_comic_that_names_itself_keeps_its_name(tmp_path):
+    for fields, title in [
+        ({"title": "霧港夜航", "series": "夜航", "number": "2"}, "霧港夜航"),
+        ({"series": "夜航", "number": "2"}, "夜航 2"),
+        ({"series": "夜航"}, "夜航"),
+        ({"writer": "周霜"}, "violin platform"),
+    ]:
+        info = comic_info_xml(**fields)
+        assert _title(_convert(build_cbz(1, comic_info=info), tmp_path)) == title
+
+
+def test_an_untitled_comic_is_named_by_the_hint(tmp_path):
+    data = build_cbz(1)
+    for hint, title in [
+        ("月台小提琴手 第1話", "月台小提琴手 第1話"),
+        ("  Fog & Harbour <1>  ", "Fog & Harbour <1>"),
+        ("", "Untitled"),
+    ]:
+        assert _title(_convert(data, tmp_path, hint)) == title
+
+
+@pytest.mark.parametrize("kind", PACKERS)
+def test_the_pages_are_not_all_in_memory_at_once(tmp_path, kind):
+    noise = random.Random(1)
+    files = {}
+    for i in range(12):
+        page = io.BytesIO()
+        Image.frombytes("RGB", (600, 600), noise.randbytes(3 * 600 * 600)).save(
+            page, "PNG", compress_level=0
+        )
+        files[f"{i}.png"] = page.getvalue()
+    data = PACKERS[kind](files)
+    total = sum(map(len, files.values()))
+    tracemalloc.start()
+    try:
+        _convert(data, tmp_path)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert total > 12_000_000
+    assert peak < total / 2
 
 
 def test_series_and_number_name_an_untitled_issue():
@@ -127,17 +182,16 @@ def test_series_and_number_name_an_untitled_issue():
     assert read_comic_info(b"<not xml").title is None
 
 
-def test_natural_key_orders_numbers_by_value():
-    names = ["p10.jpg", "p2.jpg", "p1.jpg", "P3.jpg"]
-    assert sorted(names, key=natural_key) == ["p1.jpg", "p2.jpg", "P3.jpg", "p10.jpg"]
-
-
 def test_bad_archives_are_rejected_and_leave_no_output(tmp_path):
-    for name, data in [
-        ("garbage.cbz", b"not a zip at all"),
-        ("empty.cbz", build_cbz(0)),
-        ("text-only.cbz", build_cbz(0, extra={"readme.txt": b"hi"})),
+    text = {"readme.txt": b"hi"}
+    whole = pack_rar5(comic_files(3))
+    for data, error in [
+        (b"not an archive at all", ComicError),
+        (build_cbz(0), ComicError),
+        *((pack(text), ComicError) for pack in PACKERS.values()),
+        (whole[:-9], ComicError),  # all pages but the end
+        (pack_rar5({"1.jpg": b""}, declared={"1.jpg": 2**40}), ArchiveTooLargeError),
     ]:
-        with pytest.raises(CbzError):
-            _convert(data, tmp_path, name)
+        with pytest.raises(error):
+            _convert(data, tmp_path)
         assert not (tmp_path / "book.epub").exists()

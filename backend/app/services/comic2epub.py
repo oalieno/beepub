@@ -1,8 +1,9 @@
-"""CBZ → pre-paginated EPUB, the canonical file everything else reads.
+"""CBZ / CBR / CB7 → pre-paginated EPUB, the canonical file everything else
+reads.
 
-A comic archive is a zip of page images, optionally with a ComicInfo.xml
-(the ComicRack schema most tools write). It is packed here into the same
-shape commercial manga EPUBs take: one fixed-layout XHTML page per image
+A comic archive holds page images, optionally with a ComicInfo.xml (the
+ComicRack schema most tools write). It is packed here into the same shape
+commercial manga EPUBs take: one fixed-layout XHTML page per image
 carrying a viewport of the image's true pixel size, and a spine reading
 right-to-left when ComicInfo says so. Any reader that handles a bought
 image-only EPUB handles this one too.
@@ -12,23 +13,20 @@ from __future__ import annotations
 
 import io
 import mimetypes
-import os
 import posixpath
-import re
 import uuid
 import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 from lxml import etree
 from PIL import Image, UnidentifiedImageError
 
+from app.services.comic_archive import ComicError, natural_key, read_files
+
 PAGE_IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp"})
-
-
-class CbzError(ValueError):
-    """The file is not a comic archive we can convert."""
 
 
 @dataclass
@@ -92,31 +90,14 @@ def read_comic_info(data: bytes) -> ComicInfo:
     return info
 
 
-_NUMBER_RE = re.compile(r"(\d+)")
+def _is_comic_info(name: str) -> bool:
+    return posixpath.basename(name).lower() == "comicinfo.xml"
 
 
-def natural_key(name: str) -> list[object]:
-    """Sort key so page 2 comes before page 10 whatever the zero padding."""
-    return [
-        (0, int(part)) if part.isdigit() else (1, part.lower())
-        for part in _NUMBER_RE.split(name)
-        if part
-    ]
-
-
-def list_pages(zf: zipfile.ZipFile) -> list[str]:
-    """The archive's page images in reading order."""
-    pages = []
-    for info in zf.infolist():
-        if info.is_dir():
-            continue
-        name = info.filename
-        parts = name.split("/")
-        if any(p.startswith(".") or p == "__MACOSX" for p in parts):
-            continue
-        if posixpath.splitext(name)[1].lower() in PAGE_IMAGE_EXTS:
-            pages.append(name)
-    return sorted(pages, key=natural_key)
+def _is_page(name: str) -> bool:
+    if any(p.startswith(".") or p == "__MACOSX" for p in name.split("/")):
+        return False
+    return posixpath.splitext(name)[1].lower() in PAGE_IMAGE_EXTS
 
 
 def image_size(data: bytes) -> tuple[int, int] | None:
@@ -155,73 +136,93 @@ def _page_xhtml(title: str, lang: str, image_href: str, w: int, h: int) -> str:
     )
 
 
-def convert_cbz_to_epub(src_path: str, out_path: str) -> None:
-    """Write the pre-paginated EPUB for the CBZ at ``src_path`` to ``out_path``."""
+@dataclass
+class _Page:
+    name: str  # in the archive
+    image: str  # in the EPUB
+    width: int
+    height: int
+
+
+def convert_comic_to_epub(src_path: str, out_path: str, title_hint: str) -> None:
+    """Write the pre-paginated EPUB for the comic archive at ``src_path`` to
+    ``out_path``. ``title_hint`` names a comic that does not say its title."""
     try:
-        zin = zipfile.ZipFile(src_path)
-    except zipfile.BadZipFile as exc:
-        raise CbzError("Not a CBZ file") from exc
-    with zin:
-        info = ComicInfo()
-        for name in zin.namelist():
-            if posixpath.basename(name).lower() == "comicinfo.xml":
-                info = read_comic_info(zin.read(name))
-                break
-        pages = list_pages(zin)
-        if not pages:
-            raise CbzError("The archive has no images")
+        with zipfile.ZipFile(out_path, "w") as zf:
+            mimetype = zipfile.ZipInfo("mimetype")
+            mimetype.compress_type = zipfile.ZIP_STORED
+            zf.writestr(mimetype, "application/epub+zip")
+            zf.writestr("META-INF/container.xml", _CONTAINER, zipfile.ZIP_DEFLATED)
+            info, pages = _copy_images(src_path, zf)
+            _write_package(zf, info, _title(info, title_hint), pages)
+    except Exception:
+        Path(out_path).unlink(missing_ok=True)
+        raise
 
-        title = (
-            info.title or info.series or os.path.splitext(os.path.basename(src_path))[0]
+
+def _copy_images(src_path: str, zf: zipfile.ZipFile) -> tuple[ComicInfo, list[_Page]]:
+    """Put the archive's images in the EPUB, each as it is read so that
+    only one is in memory: what ComicInfo says, and the pages in order."""
+    info: ComicInfo | None = None
+    pages: list[_Page] = []
+    for name, data in read_files(src_path, lambda n: _is_comic_info(n) or _is_page(n)):
+        if _is_comic_info(name):
+            info = info or read_comic_info(data)
+            continue
+        size = image_size(data)
+        if size is None:
+            continue
+        ext = posixpath.splitext(name)[1].lower()
+        if ext == ".jpeg":
+            ext = ".jpg"
+        image = f"images/{len(pages) + 1:04d}{ext}"
+        zf.writestr(f"OEBPS/{image}", data, zipfile.ZIP_STORED)
+        pages.append(_Page(name, image, *size))
+    if not pages:
+        raise ComicError("The archive has no images")
+    pages.sort(key=lambda page: natural_key(page.name))
+    return info or ComicInfo(), pages
+
+
+def _title(info: ComicInfo, hint: str) -> str:
+    if info.title:
+        return info.title
+    if info.series and info.number is not None:
+        number = int(info.number) if info.number.is_integer() else info.number
+        return f"{info.series} {number}"
+    return info.series or " ".join(hint.split()) or "Untitled"
+
+
+def _write_package(
+    zf: zipfile.ZipFile, info: ComicInfo, title: str, pages: list[_Page]
+) -> None:
+    """The page of each image, the package file and the navigation."""
+    lang = escape(info.language or "und")
+    title_x = escape(title)
+    uid = f"urn:uuid:{uuid.uuid4()}"
+
+    manifest = [
+        '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+    ]
+    spine = []
+    for i, page in enumerate(pages, start=1):
+        page_href = f"page{i:04d}.xhtml"
+        mime = mimetypes.guess_type(page.image)[0] or "image/jpeg"
+        is_cover = i == 1
+        props = ' properties="cover-image"' if is_cover else ""
+        manifest.append(
+            f'<item id="{"cover-image" if is_cover else f"img{i:04d}"}" '
+            f'href="{page.image}" media-type="{mime}"{props}/>'
         )
-        if info.series and info.number is not None and not info.title:
-            number = int(info.number) if info.number.is_integer() else info.number
-            title = f"{info.series} {number}"
-        lang = escape(info.language or "und")
-        title_x = escape(title)
-        uid = f"urn:uuid:{uuid.uuid4()}"
-
-        manifest = [
-            '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
-        ]
-        spine = []
-        entries: list[tuple[str, bytes, int]] = []  # zip name, data, compression
-        for name in pages:
-            try:
-                data = zin.read(name)
-            except RuntimeError as exc:  # encrypted entry
-                raise CbzError("The archive is encrypted") from exc
-            size = image_size(data)
-            if size is None:
-                continue
-            w, h = size
-            i = len(spine) + 1
-            ext = posixpath.splitext(name)[1].lower()
-            if ext == ".jpeg":
-                ext = ".jpg"
-            image_href = f"images/{i:04d}{ext}"
-            page_href = f"page{i:04d}.xhtml"
-            mime = mimetypes.guess_type(image_href)[0] or "image/jpeg"
-            is_cover = not entries
-            props = ' properties="cover-image"' if is_cover else ""
-            manifest.append(
-                f'<item id="{"cover-image" if is_cover else f"img{i:04d}"}" '
-                f'href="{image_href}" media-type="{mime}"{props}/>'
-            )
-            manifest.append(
-                f'<item id="p{i:04d}" href="{page_href}" media-type="application/xhtml+xml"/>'
-            )
-            spine.append(f'<itemref idref="p{i:04d}"/>')
-            entries.append((f"OEBPS/{image_href}", data, zipfile.ZIP_STORED))
-            entries.append(
-                (
-                    f"OEBPS/{page_href}",
-                    _page_xhtml(title_x, lang, image_href, w, h).encode(),
-                    zipfile.ZIP_DEFLATED,
-                )
-            )
-        if not entries:
-            raise CbzError("The archive has no images")
+        manifest.append(
+            f'<item id="p{i:04d}" href="{page_href}" media-type="application/xhtml+xml"/>'
+        )
+        spine.append(f'<itemref idref="p{i:04d}"/>')
+        zf.writestr(
+            f"OEBPS/{page_href}",
+            _page_xhtml(title_x, lang, page.image, page.width, page.height),
+            zipfile.ZIP_DEFLATED,
+        )
 
     creators = "".join(
         f"    <dc:creator>{escape(a)}</dc:creator>\n" for a in info.writers
@@ -274,13 +275,5 @@ def convert_cbz_to_epub(src_path: str, out_path: str) -> None:
         f'<li><a href="page0001.xhtml">{title_x}</a></li>\n'
         "</ol>\n</nav>\n</body>\n</html>\n"
     )
-
-    with zipfile.ZipFile(out_path, "w") as zf:
-        mimetype = zipfile.ZipInfo("mimetype")
-        mimetype.compress_type = zipfile.ZIP_STORED
-        zf.writestr(mimetype, "application/epub+zip")
-        zf.writestr("META-INF/container.xml", _CONTAINER, zipfile.ZIP_DEFLATED)
-        zf.writestr("OEBPS/content.opf", opf, zipfile.ZIP_DEFLATED)
-        zf.writestr("OEBPS/nav.xhtml", nav, zipfile.ZIP_DEFLATED)
-        for name, data, compression in entries:
-            zf.writestr(name, data, compression)
+    zf.writestr("OEBPS/content.opf", opf, zipfile.ZIP_DEFLATED)
+    zf.writestr("OEBPS/nav.xhtml", nav, zipfile.ZIP_DEFLATED)

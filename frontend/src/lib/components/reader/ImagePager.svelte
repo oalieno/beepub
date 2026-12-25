@@ -5,7 +5,7 @@
   } from "#lib/reader/progress-cache.ts";
   /**
    * ImagePager — the renderer for pre-paginated image books (comics packed
-   * from a CBZ, bought image-only manga EPUBs). It never lays the wrapper
+   * at ingest, bought image-only manga EPUBs). It never lays the wrapper
    * XHTML out: the book's pages are read as a list of images and drawn
    * straight into <img> elements, so a page is one picture fitted to the
    * screen, two pictures side by side on a wide screen, or every picture

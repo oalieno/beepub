@@ -65,8 +65,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 enum OpenedBooks {
     /// What the server's upload accepts (see CFBundleDocumentTypes in Info.plist
-    /// and SERVER_FORMATS in src/lib/services/openedFiles.ts).
-    private static let bookExtensions: Set<String> = ["epub", "txt", "mobi", "azw3", "cbz"]
+    /// and UPLOAD_FORMATS in src/lib/bookFormats.ts).
+    private static let bookExtensions: Set<String> = ["epub", "mobi", "azw3", "txt", "cbz", "cbr", "cb7"]
     /// Caches/opened-books, read by the web app through the Filesystem plugin
     /// (Directory.Cache). Must match INBOX in openedFiles.ts.
     private static let openedBooksFolder = "opened-books"

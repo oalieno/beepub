@@ -1,7 +1,7 @@
 /**
  * The pages of a pre-paginated book, read from its spine. Each entry names
  * the image the page shows, so an image pager draws the pictures directly
- * instead of laying the wrapper XHTML out. A comic packed from a CBZ and a
+ * instead of laying the wrapper XHTML out. A comic packed at ingest and a
  * bought image-only manga EPUB come out as the same list; the server's
  * /pages route computes the same thing for third-party clients.
  */

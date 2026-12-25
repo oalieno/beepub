@@ -42,6 +42,8 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
+      # What unpacks RAR and 7z comics; the image installs the same package.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libarchive13t64
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .

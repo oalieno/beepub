@@ -589,6 +589,24 @@ export const CBZ_BOOK: Fixture = {
   mimeType: "application/vnd.comicbook+zip",
 };
 
+/** A five-page right-to-left comic in a RAR4, whose files (p8 to p12) lie
+ *  in it from p10 on, ComicInfo last. The pages are 310, 320, … wide. */
+export const CBR_BOOK: Fixture = {
+  file: "e2e-rain-lamp-clockmaker.cbr",
+  title: "雨燈街鐘錶匠",
+  readyText: "",
+  mimeType: "application/vnd.comicbook-rar",
+};
+
+/** Four pages, 310, 320, … wide, in a solid 7z without a ComicInfo: the
+ *  comic is called what its file is called. */
+export const CB7_BOOK: Fixture = {
+  file: "e2e-paper-kite-observatory.cb7",
+  title: "e2e-paper-kite-observatory",
+  readyText: "",
+  mimeType: "application/x-cb7",
+};
+
 /** Nine portrait pages of flat colours (no wide page), right to left:
  *  in double page the cover stands alone, then four pairs — every turn
  *  after the first is a pair turning to a pair. */

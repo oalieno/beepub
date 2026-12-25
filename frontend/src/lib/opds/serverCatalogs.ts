@@ -110,6 +110,11 @@ const IMPORTABLE = [
   "application/x-mobipocket-ebook",
   "application/vnd.comicbook+zip",
   "application/x-cbz",
+  "application/vnd.comicbook-rar",
+  "application/x-cbr",
+  "application/x-cb7",
+  // What Calibre-Web calls a CB7.
+  "application/x-7z-compressed",
   "text/plain",
 ];
 

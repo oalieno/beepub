@@ -1384,7 +1384,8 @@ export interface paths {
         /**
          * Get Book Original
          * @description The file as it was uploaded, for books converted at ingest
-         *     (format txt/mobi/azw3/cbz). /file stays the EPUB everything else reads.
+         *     (format mobi/azw3/txt/cbz/cbr/cb7). /file stays the EPUB everything
+         *     else reads.
          */
         get: operations["get_book_original_api_books__book_id__original_get"];
         put?: never;

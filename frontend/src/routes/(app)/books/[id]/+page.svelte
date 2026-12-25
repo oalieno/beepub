@@ -5,6 +5,7 @@
   import { keyboardVisible } from "#lib/stores/keyboard.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { booksApi } from "#lib/api/books.ts";
+  import { isConvertedFormat } from "#lib/bookFormats.ts";
   import { beepubSync } from "#lib/reading/beepub.ts";
   import { worksApi } from "#lib/api/works.ts";
   import { coverUrl } from "#lib/api/client.ts";
@@ -89,11 +90,9 @@
   // Physical books have no file: no reader, no download — tracking is
   // status/rating/notes only (a percentage is meaningless for paper).
   let isPhysical = $derived(book?.format === "physical");
-  // Uploaded as TXT/MOBI/AZW3 and converted at ingest: the file behind the
+  // Uploaded in another format and converted at ingest: the file behind the
   // book is the EPUB, and the source is offered separately (its ⋯ menu).
-  let isConverted = $derived(
-    ["txt", "mobi", "azw3", "cbz"].includes(book?.format ?? ""),
-  );
+  let isConverted = $derived(isConvertedFormat(book?.format ?? ""));
   let sourceFormat = $derived((book?.format ?? "").toUpperCase());
   let externalMeta = $state<ExternalMetadataOut[]>([]);
   let bookHighlights = $state<HighlightOut[]>([]);

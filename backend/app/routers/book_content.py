@@ -234,7 +234,8 @@ async def get_book_original(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """The file as it was uploaded, for books converted at ingest
-    (format txt/mobi/azw3/cbz). /file stays the EPUB everything else reads."""
+    (format mobi/azw3/txt/cbz/cbr/cb7). /file stays the EPUB everything
+    else reads."""
     if current_user.role != UserRole.admin and not current_user.can_download:
         raise errors.DOWNLOAD_PERMISSION_REQUIRED()
     book = await get_accessible_book(book_id, current_user, db)

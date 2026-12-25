@@ -1,8 +1,21 @@
 """Small helpers shared by the integration test modules."""
 
+from pathlib import Path
+
 from httpx import AsyncClient
 
+from app.config import settings
 from tests.factories.epub import build_epub
+
+
+def stored_files() -> set[Path]:
+    """Every file the server keeps for its books right now."""
+    return {
+        path
+        for directory in (settings.books_dir, settings.covers_dir)
+        for path in Path(directory).rglob("*")
+        if path.is_file()
+    }
 
 
 async def create_library(client: AsyncClient, name: str = "Main") -> str:

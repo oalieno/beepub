@@ -6,7 +6,7 @@ import io
 import zipfile
 
 from app.services.epub_pages import read_page_manifest
-from tests.factories.cbz import LANDSCAPE, PORTRAIT, page_image
+from tests.factories.comic import LANDSCAPE, PORTRAIT, page_image
 from tests.factories.epub import build_epub
 
 _CONTAINER = """<?xml version="1.0" encoding="UTF-8"?>
