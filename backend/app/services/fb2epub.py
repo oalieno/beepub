@@ -31,12 +31,13 @@ from xml.sax.saxutils import escape, quoteattr
 from lxml import etree
 from PIL import Image
 
+from app import errors
+from app.errors import BookFileError
 from app.services.isbn import is_valid_isbn
 
 
-class Fb2Error(ValueError):
-    """The file is no FB2 book we can convert. The message is a plain
-    sentence, for the uploader."""
+class Fb2Error(BookFileError):
+    """The file is no FB2 book we can convert."""
 
 
 # --------------------------------------------------------------------------
@@ -56,7 +57,7 @@ def _read_file(path: str) -> bytes:
             return archive.read(_book_in(archive))
     # (RuntimeError: an encrypted entry, or a compression Python lacks.)
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
-        raise Fb2Error("The archive cannot be unpacked") from exc
+        raise Fb2Error(errors.ARCHIVE_DAMAGED) from exc
 
 
 def _book_in(archive: zipfile.ZipFile) -> zipfile.ZipInfo:
@@ -71,9 +72,9 @@ def _book_in(archive: zipfile.ZipFile) -> zipfile.ZipInfo:
     if not books and len(entries) == 1:
         books = entries
     if not books:
-        raise Fb2Error("The archive has no FB2 book in it")
+        raise Fb2Error(errors.FB2_INVALID)
     if len(books) > 1:
-        raise Fb2Error("The archive has more than one book in it")
+        raise Fb2Error(errors.FB2_SEVERAL)
     return books[0]
 
 
@@ -173,7 +174,7 @@ def _parse(text: str) -> etree._Element:
     """The book's root element."""
     root = _ROOT_RE.search(text)
     if root is None:
-        raise Fb2Error("This is not an FB2 book")
+        raise Fb2Error(errors.FB2_INVALID)
     # Read from the root on: the parser never sees what stands before it,
     # a DTD with entities that expand without end being one such thing.
     text = _CONTROL_RE.sub("", text[root.start() :])
@@ -633,7 +634,7 @@ def _lay_out(texts: list[etree._Element], notes: list[etree._Element]) -> list[_
     for body in texts:
         _divide(body, files)
     if not files:
-        raise Fb2Error("The book has no text")
+        raise Fb2Error(errors.FB2_EMPTY)
     for body in notes:
         files.append(_File(_file_name(files), notes=True, pieces=[_Piece(body, 1)]))
     return files

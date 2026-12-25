@@ -133,9 +133,9 @@ UNREADABLE = "The archive is damaged or not supported"
 @pytest.mark.parametrize(
     ("name", "data", "detail"),
     [
-        ("junk.cbz", b"not a zip", "Not a CBZ file"),
-        ("junk.cbr", b"not a rar", "Not a CBR file"),
-        ("junk.cb7", b"not a 7z", "Not a CB7 file"),
+        ("junk.cbz", b"not a zip", "The file is damaged, or of another format"),
+        ("junk.cbr", b"not a rar", "The file is damaged, or of another format"),
+        ("junk.cb7", b"not a 7z", "The file is damaged, or of another format"),
         ("a.cbz", build_cbz(0, extra={"a.txt": b"x"}), "The archive has no images"),
         ("a.cbr", pack_rar5({"a.txt": b"x"}), "The archive has no images"),
         ("a.cbr", pack_rar4(PAGES, encrypted=True), "The archive is encrypted"),

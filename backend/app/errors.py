@@ -40,13 +40,24 @@ class Problem:
         self,
         *,
         status_code: int | None = None,
+        detail: str | None = None,
         headers: dict[str, str] | None = None,
     ) -> ApiError:
         """A fresh exception to raise. ``status_code`` is for the few
-        places that have always answered this error with another status."""
+        places that have always answered this error with another status,
+        ``detail`` for an English sentence that says more."""
         return ApiError(
-            self.code, status_code or self.status_code, self.detail, headers
+            self.code, status_code or self.status_code, detail or self.detail, headers
         )
+
+
+class BookFileError(ValueError):
+    """A file no book can be made from, raised by what reads it: why, as
+    the uploader is told."""
+
+    def __init__(self, problem: Problem) -> None:
+        super().__init__(problem.detail)
+        self.problem = problem
 
 
 async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
@@ -128,6 +139,27 @@ UPLOAD_FORMAT = Problem(
     "Only EPUB, PDF, MOBI, AZW3, FB2, TXT, CBZ, CBR or CB7 files are supported",
 )
 UPLOAD_DRM = Problem("upload_drm", 400, "The book is DRM-protected")
+UPLOAD_INVALID = Problem(
+    "upload_invalid", 400, "The file is damaged, or of another format"
+)
+UPLOAD_TOO_LARGE = Problem(
+    "upload_too_large", 413, "The file is too large once unpacked"
+)
+ARCHIVE_ENCRYPTED = Problem("archive_encrypted", 400, "The archive is encrypted")
+ARCHIVE_SPLIT = Problem("archive_split", 400, "The archive is one part of several")
+ARCHIVE_SOLID_RAR4 = Problem(
+    "archive_solid_rar4", 400, "Solid RAR4 archives are not supported"
+)
+ARCHIVE_DAMAGED = Problem(
+    "archive_damaged", 400, "The archive is damaged or not supported"
+)
+ARCHIVE_NO_IMAGES = Problem("archive_no_images", 400, "The archive has no images")
+FB2_INVALID = Problem("fb2_invalid", 400, "This is not an FB2 book")
+FB2_SEVERAL = Problem("fb2_several", 400, "The archive has more than one book in it")
+FB2_EMPTY = Problem("fb2_empty", 400, "The book has no text")
+PDF_INVALID = Problem("pdf_invalid", 400, "The file is not a PDF, or it is damaged")
+PDF_PASSWORD = Problem("pdf_password", 400, "The PDF needs a password to open")
+PDF_TOO_LONG = Problem("pdf_too_long", 400, "The PDF has too many pages")
 TXT_EMPTY = Problem("txt_empty", 400, "The TXT file has no text")
 OPENAI_NOT_CONFIGURED = Problem(
     "openai_not_configured", 400, "OpenAI base URL not configured"

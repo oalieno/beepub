@@ -115,7 +115,28 @@ test("the upload dialog takes a CBR, and says why one is refused", async ({
     buffer: Buffer.from("not an archive"),
   });
   await page.getByRole("button", { name: "Upload 1 file(s)" }).click();
-  await expect(transferPanel(page).getByText("Not a CBR file")).toBeVisible({
+  await expect(
+    transferPanel(page).getByText("The file is damaged, or of another format"),
+  ).toBeVisible({
+    timeout: 15_000,
+  });
+});
+
+test("the reason is given in the reader's language", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("PARAGLIDE_LOCALE", "zh-Hant"),
+  );
+  await page.goto("/libraries");
+  await page.getByRole("link", { name: LIBRARY_NAME }).first().click();
+  await page.getByRole("button", { name: "新增書籍" }).first().click();
+  await page.getByRole("menuitem", { name: "上傳書籍" }).click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "fog-harbour.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("not a PDF"),
+  });
+  await page.getByRole("button", { name: "上傳 1 個檔案" }).click();
+  await expect(page.getByText("檔案不是 PDF，或已損壞")).toBeVisible({
     timeout: 15_000,
   });
 });

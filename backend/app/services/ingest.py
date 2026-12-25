@@ -33,12 +33,11 @@ from app.services.archive_limits import ArchiveTooLargeError, refuse_oversized_z
 from app.services.background import enqueue_after_commit
 from app.services.book_files import book_files
 from app.services.comic2epub import convert_comic_to_epub
-from app.services.comic_archive import ComicError
 from app.services.epub_parser import extract_cover, parse_epub_metadata
-from app.services.fb2epub import Fb2Error, convert_fb2_to_epub
+from app.services.fb2epub import convert_fb2_to_epub
 from app.services.mobi2epub import DrmProtectedError, convert_mobi_to_epub
 from app.services.partial_md5 import compute_partial_md5
-from app.services.pdf_pages import PdfError, make_page_epub
+from app.services.pdf_pages import make_page_epub
 from app.services.storage import (
     delete_file,
     get_book_path,
@@ -179,12 +178,10 @@ def _rejection(exc: Exception, recipe: _Recipe) -> HTTPException | None:
         return errors.TXT_EMPTY()
     if isinstance(exc, DrmProtectedError):
         return errors.UPLOAD_DRM()
-    if isinstance(exc, (ComicError, Fb2Error, PdfError)):
-        return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, errors.BookFileError):
+        return exc.problem()
     if isinstance(exc, ArchiveTooLargeError):
-        return HTTPException(
-            status_code=413, detail="The file is too large once unpacked"
-        )
+        return errors.UPLOAD_TOO_LARGE()
     return None
 
 
@@ -243,7 +240,7 @@ async def ingest_upload(
         rejection = _rejection(exc, recipe)
         if rejection is None:
             logger.exception("Upload rejected (%s): %s", recipe.invalid, file.filename)
-            rejection = HTTPException(status_code=400, detail=recipe.invalid)
+            rejection = errors.UPLOAD_INVALID(detail=recipe.invalid)
         discard()
         raise rejection from exc
 

@@ -24,6 +24,7 @@ from xml.sax.saxutils import escape
 from lxml import etree
 from PIL import Image, UnidentifiedImageError
 
+from app import errors
 from app.services.comic_archive import ComicError, natural_key, read_files
 
 PAGE_IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp"})
@@ -179,7 +180,7 @@ def _copy_images(src_path: str, zf: zipfile.ZipFile) -> tuple[ComicInfo, list[_P
         zf.writestr(f"OEBPS/{image}", data, zipfile.ZIP_STORED)
         pages.append(_Page(name, image, *size))
     if not pages:
-        raise ComicError("The archive has no images")
+        raise ComicError(errors.ARCHIVE_NO_IMAGES)
     pages.sort(key=lambda page: natural_key(page.name))
     return info or ComicInfo(), pages
 

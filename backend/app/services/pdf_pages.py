@@ -32,6 +32,8 @@ from pathlib import Path
 from typing import BinaryIO
 from xml.sax.saxutils import escape
 
+from app import errors
+from app.errors import BookFileError
 from app.services.isbn import is_valid_isbn
 from app.services.isolated import limit_resources, run_isolated
 
@@ -47,17 +49,16 @@ _MAX_OUTLINE = 5_000
 _ISBN_PAGES = 10  # looked at from either end of the book
 
 
-class PdfError(ValueError):
-    """The file is not a PDF we can take: the message is what the uploader
-    is told."""
+class PdfError(BookFileError):
+    """The file is not a PDF we can take."""
 
-
-_ENCRYPTED = "The PDF needs a password to open"
-_UNREADABLE = "The file is not a PDF, or it is damaged"
-_TOO_LONG = f"The PDF has more than {MAX_PAGES:,} pages"
 
 # What the process says by its exit code. (Anything else is a crash.)
-_REFUSALS = {10: _ENCRYPTED, 11: _UNREADABLE, 12: _TOO_LONG}
+_REFUSALS = {
+    10: errors.PDF_PASSWORD,
+    11: errors.PDF_INVALID,
+    12: errors.PDF_TOO_LONG,
+}
 
 
 def make_page_epub(pdf_path: str, out_path: str, title_hint: str) -> None:
@@ -96,14 +97,14 @@ def _run(pdf_path: str, out_path: str, title_hint: str) -> None:
         )
     except subprocess.TimeoutExpired as exc:
         logger.warning("Gave up on %s after %d s", pdf_path, _TIME_LIMIT)
-        raise PdfError(_UNREADABLE) from exc
+        raise PdfError(errors.PDF_INVALID) from exc
     if done.returncode == 0:
         return
     refusal = _REFUSALS.get(done.returncode)
     if refusal is None:
         tail = done.stderr.decode(errors="replace")[-2000:]
         logger.warning("Reading %s ended with %d: %s", pdf_path, done.returncode, tail)
-    raise PdfError(refusal or _UNREADABLE)
+    raise PdfError(refusal or errors.PDF_INVALID)
 
 
 # --- In the process -------------------------------------------------------
@@ -246,10 +247,10 @@ class _Pdf:
             self._doc = pypdfium2.PdfDocument(Path(path))
         except pypdfium2.PdfiumError as exc:
             if exc.err_code == raw.FPDF_ERR_PASSWORD:
-                raise PdfError(_ENCRYPTED) from exc
-            raise PdfError(_UNREADABLE) from exc
+                raise PdfError(errors.PDF_PASSWORD) from exc
+            raise PdfError(errors.PDF_INVALID) from exc
         if len(self._doc) > MAX_PAGES:
-            raise PdfError(_TOO_LONG)
+            raise PdfError(errors.PDF_TOO_LONG)
 
     def __len__(self) -> int:
         return len(self._doc)
@@ -551,7 +552,7 @@ def main() -> int:
     try:
         convert(pdf_path, out_path, title_hint)
     except PdfError as exc:
-        return next(code for code, text in _REFUSALS.items() if text == str(exc))
+        return next(code for code, why in _REFUSALS.items() if why == exc.problem)
     return 0
 
 

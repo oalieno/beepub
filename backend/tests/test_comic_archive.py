@@ -149,7 +149,7 @@ def test_what_is_no_archive_is_named_by_its_extension(tmp_path, name):
     path = tmp_path / name
     for data in (b"", b"<html>404</html>", b"%PDF-1.7", b"Rar!"):
         path.write_bytes(data)
-        with pytest.raises(ComicError, match=f"^Not a {name[-3:].upper()} file$"):
+        with pytest.raises(ComicError, match="of another format"):
             read_files(str(path), lambda name: True)
 
 

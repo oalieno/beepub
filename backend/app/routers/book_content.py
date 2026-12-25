@@ -148,7 +148,7 @@ async def _contents(book: Book) -> str:
     try:
         return await contents_epub(book)
     except PdfError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise exc.problem(status_code=422) from exc
 
 
 async def _convertible_book(book_id: uuid.UUID, user: User, db: AsyncSession) -> Book:

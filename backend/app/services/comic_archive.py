@@ -14,24 +14,18 @@ import re
 import zipfile
 import zlib
 from collections.abc import Callable, Iterator
-from pathlib import Path
 
+from app import errors
+from app.errors import BookFileError
 from app.services.archive_limits import UnpackedSize
 from app.services.rar_headers import RAR4, RAR5, RarError, read_rar_headers
 
 logger = logging.getLogger(__name__)
 
 
-class ComicError(ValueError):
-    """The file is not a comic archive we can convert: the message is
-    what the uploader is told."""
+class ComicError(BookFileError):
+    """The file is not a comic archive we can convert."""
 
-
-# (The transfer panel has one line for these, of some forty characters.)
-_ENCRYPTED = "The archive is encrypted"
-_ONE_PART = "The archive is one part of several"
-_SOLID_RAR4 = "Solid RAR4 archives are not supported"
-_UNREADABLE = "The archive is damaged or not supported"
 
 _ZIP = b"PK\x03\x04"
 _7Z = b"7z\xbc\xaf\x27\x1c"
@@ -67,12 +61,12 @@ def read_files(path: str, wanted: Callable[[str], bool]) -> Iterator[tuple[str, 
         return _unpack(path, "7zip", wanted)
     if head.startswith(_ZIP) or zipfile.is_zipfile(path):
         return _read_zip(path, wanted)
-    raise ComicError(f"Not a {Path(path).suffix[1:].upper()} file")
+    raise ComicError(errors.UPLOAD_INVALID)
 
 
 def _unreadable(path: str, why: object) -> ComicError:
     logger.warning("Could not unpack %s: %s", path, why)
-    return ComicError(_UNREADABLE)
+    return ComicError(errors.ARCHIVE_DAMAGED)
 
 
 def _read_zip(path: str, wanted: Callable[[str], bool]) -> Iterator[tuple[str, bytes]]:
@@ -83,7 +77,7 @@ def _read_zip(path: str, wanted: Callable[[str], bool]) -> Iterator[tuple[str, b
                 if not wanted(file.filename):
                     continue
                 if file.flag_bits & 0x1:
-                    raise ComicError(_ENCRYPTED)
+                    raise ComicError(errors.ARCHIVE_ENCRYPTED)
                 yield file.filename, archive.read(file)
     except _ZIP_ERRORS as exc:
         raise _unreadable(path, exc) from exc
@@ -95,11 +89,11 @@ def _read_rar(path: str, wanted: Callable[[str], bool]) -> Iterator[tuple[str, b
     except RarError as exc:
         raise _unreadable(path, exc) from exc
     if headers.encrypted:
-        raise ComicError(_ENCRYPTED)
+        raise ComicError(errors.ARCHIVE_ENCRYPTED)
     if headers.split:
-        raise ComicError(_ONE_PART)
+        raise ComicError(errors.ARCHIVE_SPLIT)
     if headers.solid and headers.version == 4:  # libarchive has no such reader
-        raise ComicError(_SOLID_RAR4)
+        raise ComicError(errors.ARCHIVE_SOLID_RAR4)
     reader = "rar" if headers.version == 4 else "rar5"
     yield from _unpack(path, reader, wanted, headers.checksums)
 
@@ -127,7 +121,7 @@ def _unpack(
         try:
             for entry in archive:
                 if has_encrypted_entries(archive._pointer) > 0:
-                    raise ComicError(_ENCRYPTED)
+                    raise ComicError(errors.ARCHIVE_ENCRYPTED)
                 checksum = checksums[count] if checksums else None
                 count += 1
                 unpacked.next_entry(entry.size or 0)
@@ -160,7 +154,7 @@ def _unpack(
                 yield name, data
         except libarchive.ArchiveError as exc:
             if has_encrypted_entries(archive._pointer) > 0:
-                raise ComicError(_ENCRYPTED) from exc
+                raise ComicError(errors.ARCHIVE_ENCRYPTED) from exc
             raise _unreadable(path, exc) from exc
     if checksums and count != len(checksums):
         raise _unreadable(path, f"{count} files of {len(checksums)}")
