@@ -116,10 +116,11 @@ def parse_epub_metadata(file_path: str) -> dict[str, Any]:
 
         identifiers = book.get_metadata("DC", "identifier")
         for ident in identifiers:
-            value = ident[0]
+            # (EPUB 3 writes it as urn:isbn:978…)
+            value = re.sub(r"^(urn:)?isbn:\s*", "", ident[0] or "", flags=re.I)
             attrs = ident[1] if len(ident) > 1 else {}
             scheme = attrs.get("opf:scheme", "").lower()
-            if "isbn" in scheme or (value and is_valid_isbn(value)):
+            if is_valid_isbn(value) or (value and "isbn" in scheme):
                 result["epub_isbn"] = value.replace("-", "")
                 break
 
