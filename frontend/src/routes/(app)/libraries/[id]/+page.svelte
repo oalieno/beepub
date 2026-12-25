@@ -6,7 +6,7 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { librariesApi } from "#lib/api/libraries.ts";
   import { booksApi } from "#lib/api/books.ts";
-  import { UPLOAD_FORMATS } from "#lib/bookFormats.ts";
+  import { UPLOAD_EXTENSIONS } from "#lib/bookFormats.ts";
   import { libraryUploaded, uploadFiles } from "#lib/services/uploadQueue.ts";
   import { toastStore } from "#lib/stores/toast.ts";
   import { setActiveLibrary } from "#lib/stores/activeLibrary.ts";
@@ -413,7 +413,7 @@
       <input
         bind:this={fileInput}
         type="file"
-        accept={UPLOAD_FORMATS.map((format) => `.${format}`).join(",")}
+        accept={UPLOAD_EXTENSIONS.join(",")}
         multiple
         class="hidden"
         onchange={(e) => {

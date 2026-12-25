@@ -12,6 +12,7 @@ from app.routers import opds_catalogs
 from app.services.opds_fetch import OpdsFetcher
 from tests.factories.comic import build_cbz
 from tests.factories.epub import build_epub
+from tests.factories.fb2 import build_fb2, zipped
 from tests.integration.util import create_library
 
 pytestmark = pytest.mark.integration
@@ -70,6 +71,14 @@ def upstream(monkeypatch):
                 200,
                 content=build_cbz(2),
                 headers={"content-type": "application/octet-stream"},
+            )
+        if path == "/download/lantern.fb2.zip":
+            return httpx.Response(
+                200,
+                content=zipped(
+                    {"lantern.fb2": build_fb2("<section><p>A.</p></section>")}
+                ),
+                headers={"content-type": "application/zip"},
             )
         return httpx.Response(404)
 
@@ -239,6 +248,24 @@ async def test_a_comic_is_known_by_the_type_the_feed_declares(
     book = response.json()["book"]
     assert book["format"] == extension
     assert book["epub_title"] == "Harbour Crane Comics 3"
+
+
+@pytest.mark.parametrize("declared", ["application/fb2+zip", None])
+async def test_a_zipped_fb2_is_known_by_its_type_or_its_name(
+    admin_client, upstream, declared
+):
+    catalog = await _add(admin_client)
+    response = await admin_client.post(
+        f"/api/opds-catalogs/{catalog['id']}/import",
+        json={
+            "url": "https://books.example.org/download/lantern.fb2.zip",
+            "library_id": await create_library(admin_client),
+            "title": "Lantern",
+            "type": declared,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["book"]["format"] == "fb2"
 
 
 async def test_import_needs_upload_permission(admin_client, user_client, upstream):

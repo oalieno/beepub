@@ -125,7 +125,7 @@ NOT_CALIBRE = Problem("not_calibre", 400, "Not a Calibre library")
 UPLOAD_FORMAT = Problem(
     "upload_format",
     415,
-    "Only EPUB, MOBI, AZW3, TXT, CBZ, CBR or CB7 files are supported",
+    "Only EPUB, MOBI, AZW3, FB2, TXT, CBZ, CBR or CB7 files are supported",
 )
 UPLOAD_DRM = Problem("upload_drm", 400, "The book is DRM-protected")
 TXT_EMPTY = Problem("txt_empty", 400, "The TXT file has no text")

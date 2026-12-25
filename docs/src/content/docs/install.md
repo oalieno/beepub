@@ -28,8 +28,8 @@ as the stack definition. It refers to no other files.
 
 ## Add books
 
-Create a library, open it, and upload EPUB, MOBI, AZW3, TXT, CBZ, CBR or CB7
-files.
+Create a library, open it, and upload EPUB, MOBI, AZW3, FB2, TXT, CBZ, CBR or
+CB7 files.
 
 To use an existing Calibre library, see [Calibre](/calibre/). BeePub reads it in
 place and never writes to it.

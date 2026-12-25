@@ -34,6 +34,7 @@ from app.services.book_files import book_files
 from app.services.comic2epub import convert_comic_to_epub
 from app.services.comic_archive import ComicError
 from app.services.epub_parser import extract_cover, parse_epub_metadata
+from app.services.fb2epub import Fb2Error, convert_fb2_to_epub
 from app.services.mobi2epub import DrmProtectedError, convert_mobi_to_epub
 from app.services.partial_md5 import compute_partial_md5
 from app.services.storage import (
@@ -61,6 +62,8 @@ class _Recipe:
     # Makes the EPUB from what was uploaded (source, epub, title hint: the
     # uploaded file's name). None: the upload is the EPUB.
     convert: Callable[[str, str, str], None] | None = None
+    # What the format is called, when the file's extension is not its name.
+    format: str | None = None
     # Whether the EPUB may carry a cover to take out.
     cover: bool = True
     # Whether to sample the text for Simplified Chinese.
@@ -85,6 +88,7 @@ def _comic(invalid: str) -> _Recipe:
 
 
 _MOBI = _Recipe(invalid="Invalid MOBI file", convert=_from_mobi)
+_FB2 = _Recipe(invalid="Invalid FB2 file", convert=convert_fb2_to_epub, format="fb2")
 
 _RECIPES: dict[str, _Recipe] = {
     ".epub": _Recipe(invalid="Invalid EPUB file"),
@@ -94,6 +98,8 @@ _RECIPES: dict[str, _Recipe] = {
     ),
     ".mobi": _MOBI,
     ".azw3": _MOBI,
+    ".fb2": _FB2,
+    ".fbz": _FB2,  # zipped
     ".cbz": _comic("Invalid CBZ file"),
     ".cbr": _comic("Invalid CBR file"),
     ".cb7": _comic("Invalid CB7 file"),
@@ -102,10 +108,24 @@ _RECIPES: dict[str, _Recipe] = {
 UPLOAD_SUFFIXES = tuple(_RECIPES)
 
 
+def _format(suffix: str) -> str:
+    return _RECIPES[suffix].format or suffix[1:]
+
+
+UPLOAD_FORMATS = tuple(dict.fromkeys(map(_format, UPLOAD_SUFFIXES)))
+
+
+def book_suffix(name: str | None) -> str | None:
+    """The extension of a file by this name when it is one we take, else
+    None. A .fb2.zip, as most FB2 books go round, is an .fbz."""
+    name = (name or "").lower()
+    suffix = ".fbz" if name.endswith(".fb2.zip") else Path(name).suffix
+    return suffix if suffix in _RECIPES else None
+
+
 def upload_suffix(file: UploadFile) -> str | None:
     """The upload's extension when it is one we take, else None."""
-    suffix = Path(file.filename or "").suffix.lower()
-    return suffix if suffix in _RECIPES else None
+    return book_suffix(file.filename)
 
 
 def require_upload_permission(user: User) -> None:
@@ -153,7 +173,7 @@ def _rejection(exc: Exception, recipe: _Recipe) -> HTTPException | None:
         return errors.TXT_EMPTY()
     if isinstance(exc, DrmProtectedError):
         return errors.UPLOAD_DRM()
-    if isinstance(exc, ComicError):
+    if isinstance(exc, (ComicError, Fb2Error)):
         return HTTPException(status_code=400, detail=str(exc))
     if isinstance(exc, ArchiveTooLargeError):
         return HTTPException(
@@ -220,7 +240,7 @@ async def ingest_upload(
         id=book_id,
         file_path=file_path,
         file_size=size,
-        format=suffix[1:],
+        format=_format(suffix),
         original_path=original_path,
         cover_path=cover_path if cover_ok else None,
         partial_md5=digest,

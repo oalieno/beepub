@@ -109,7 +109,7 @@ test("the upload dialog takes a CBR, and says why one is refused", async ({
   const input = page.locator('input[type="file"]');
   await expect(input).toHaveAttribute(
     "accept",
-    ".epub,.mobi,.azw3,.txt,.cbz,.cbr,.cb7",
+    ".epub,.mobi,.azw3,.fb2,.txt,.cbz,.cbr,.cb7,.fbz,.fb2.zip",
   );
   await input.setInputFiles({
     name: "fog-harbour.cbr",

@@ -12229,7 +12229,7 @@
     },
     "/api/books/{book_id}/original": {
       "get": {
-        "description": "The file as it was uploaded, for books converted at ingest\n(format mobi/azw3/txt/cbz/cbr/cb7). /file stays the EPUB everything\nelse reads.",
+        "description": "The file as it was uploaded, for books converted at ingest\n(format mobi/azw3/fb2/txt/cbz/cbr/cb7). /file stays the EPUB everything\nelse reads.",
         "operationId": "get_book_original_api_books__book_id__original_get",
         "parameters": [
           {

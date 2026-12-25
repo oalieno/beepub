@@ -31,6 +31,7 @@ from app.schemas.book import BookOut
 from app.services.access import accessible_book_ids_select
 from app.services.ingest import (
     UPLOAD_SUFFIXES,
+    book_suffix,
     commit_ingested,
     ingest_upload,
     require_upload_permission,
@@ -61,6 +62,15 @@ _TYPE_SUFFIXES = {
     "application/x-mobipocket-ebook": ".mobi",
     "application/x-mobi8-ebook": ".azw3",
     "application/vnd.amazon.ebook": ".azw3",
+    # FB2 was never registered: every catalog has its own name for it.
+    "application/fb2": ".fb2",
+    "application/x-fb2": ".fb2",
+    "application/fb2+xml": ".fb2",
+    "text/fb2+xml": ".fb2",
+    "application/x-fictionbook": ".fb2",
+    "application/x-fictionbook+xml": ".fb2",
+    "application/fb2+zip": ".fbz",
+    "application/x-zip-compressed-fb2": ".fbz",
     "application/vnd.comicbook+zip": ".cbz",
     "application/x-cbz": ".cbz",
     "application/vnd.comicbook-rar": ".cbr",
@@ -340,8 +350,7 @@ def _suffix(
         if mime in _TYPE_SUFFIXES:
             return _TYPE_SUFFIXES[mime]
     for candidate in (name, unquote(urlsplit(url).path)):
-        suffix = Path(candidate or "").suffix.lower()
-        if suffix in UPLOAD_SUFFIXES:
+        if suffix := book_suffix(candidate):
             return suffix
     guessed = mimetypes.guess_extension((content_type or "").split(";")[0])
     return guessed if guessed in UPLOAD_SUFFIXES else None

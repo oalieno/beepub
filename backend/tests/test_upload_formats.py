@@ -15,10 +15,11 @@ import pytest
 
 from app import errors
 from app.routers.opds_catalogs import _TYPE_SUFFIXES
-from app.services.ingest import UPLOAD_SUFFIXES
+from app.services.ingest import UPLOAD_FORMATS, UPLOAD_SUFFIXES, book_suffix
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
-FORMATS = {suffix[1:] for suffix in UPLOAD_SUFFIXES}
+FORMATS = set(UPLOAD_FORMATS)
+EXTENSIONS = {suffix[1:] for suffix in UPLOAD_SUFFIXES}
 
 needs_frontend = pytest.mark.skipif(
     not (FRONTEND / "src").exists(), reason="frontend sources not present"
@@ -30,6 +31,23 @@ def _quoted(path: str, start: str, end: str) -> list[str]:
     source = (FRONTEND / path).read_text()
     at = source.index(start) + len(start)
     return re.findall(r'"([^"]+)"', source[at : source.index(end, at)])
+
+
+@pytest.mark.parametrize(
+    ("name", "suffix"),
+    [
+        ("Lamp.EPUB", ".epub"),
+        ("lamp.fb2", ".fb2"),
+        ("lamp.fbz", ".fbz"),
+        ("Lamp.FB2.zip", ".fbz"),
+        ("lamp.zip", None),
+        ("lamp", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_the_suffix_of_a_name(name, suffix):
+    assert book_suffix(name) == suffix
 
 
 def test_the_refusal_names_each_format():
@@ -45,6 +63,9 @@ def test_a_catalog_type_leads_to_a_format_we_take():
 def test_the_web_app_offers_each_format():
     listed = _quoted("src/lib/bookFormats.ts", "UPLOAD_FORMATS = [", "]")
     assert set(listed) == FORMATS
+    more = _quoted("src/lib/bookFormats.ts", "UPLOAD_EXTENSIONS = [", "]")
+    assert {book_suffix(f"book{ending}") for ending in more} == {".fbz"}
+    assert FORMATS | {"fbz"} == EXTENSIONS
 
 
 @needs_frontend
@@ -69,7 +90,7 @@ def test_the_ios_app_opens_each_format():
     swift = _quoted(
         "ios/App/App/AppDelegate.swift", "bookExtensions: Set<String> = [", "]"
     )
-    assert set(swift) == FORMATS
+    assert set(swift) == EXTENSIONS
 
     info = plistlib.loads((FRONTEND / "ios/App/App/Info.plist").read_bytes())
     opened = {
@@ -84,4 +105,4 @@ def test_the_ios_app_opens_each_format():
             "public.filename-extension"
         ]
     assert opened == extensions.keys()
-    assert {e for group in extensions.values() for e in group} == FORMATS
+    assert {e for group in extensions.values() for e in group} == EXTENSIONS

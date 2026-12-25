@@ -4,6 +4,7 @@ import {
   NOTES_BOOK,
   TOUCH_BOOK,
   VERTICAL_LONG_BOOK,
+  clickInSection,
   iphone,
   location,
   marks,
@@ -24,17 +25,6 @@ test.use({ storageState: ADMIN_STATE });
 test.setTimeout(60_000);
 
 const chrome = (page: Page) => page.getByTestId("ng-chrome");
-
-/** Activate an element of the rendered section by selector (a synthetic
- *  click bubbles to the document like a real one). */
-function clickInSection(page: Page, selector: string) {
-  return page.evaluate((sel) => {
-    const doc: Document = window.__beepubReaderNG.core.getContents()[0].doc;
-    const el = doc.querySelector(sel) as HTMLElement | null;
-    if (!el) throw new Error(`no element ${sel} in the section`);
-    el.click();
-  }, selector);
-}
 
 const FLASH_FILL = "#fed7aa"; // HIGHLIGHT_COLORS.orange
 

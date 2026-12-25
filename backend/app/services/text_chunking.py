@@ -48,7 +48,8 @@ _BACKMATTER_RE = re.compile(
     r"(?:註釋|注釋|註解|注解|附註|附注|圖片出處|图片出处|圖片來源|图片来源"
     r"|謝詞|謝辭|致謝|致谢|參考書目|參考文獻|参考文献|版權|版权|奥付"
     r"|(?:end|foot)?notes?|acknowledge?ments?|bibliography|references"
-    r"|(?:image |photo )?credits|copyright(?: page)?)"
+    r"|(?:image |photo )?credits|copyright(?: page)?"
+    r"|примечания|комментарии|сноски|примітки)"
     r"\s*(?:頁|页|[一二三四五六七八九十\d]+)?$",
     re.IGNORECASE,
 )

@@ -338,6 +338,17 @@ export function connection(
   }, value);
 }
 
+/** Activate an element of the rendered section by selector (a synthetic
+ *  click bubbles to the document like a real one). */
+export function clickInSection(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const doc: Document = window.__beepubReaderNG.core.getContents()[0].doc;
+    const el = doc.querySelector(sel) as HTMLElement | null;
+    if (!el) throw new Error(`no element ${sel} in the section`);
+    el.click();
+  }, selector);
+}
+
 /** Put a book's saved position back on its first page (progress rows
  *  persist across runs; the reader restores them). */
 export async function resetProgress(
@@ -605,6 +616,15 @@ export const CB7_BOOK: Fixture = {
   title: "e2e-paper-kite-observatory",
   readyText: "",
   mimeType: "application/x-cb7",
+};
+
+/** Two chapters in FB2, zipped, in windows-1251: a mark in the second
+ *  leads to a note in a body of its own. */
+export const FB2_BOOK: Fixture = {
+  file: "e2e-lighthouse-map-edge.fb2.zip",
+  title: "Маяк на краю карты",
+  readyText: "Маяк на краю карты",
+  mimeType: "application/zip",
 };
 
 /** Nine portrait pages of flat colours (no wide page), right to left:
