@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import uuid
@@ -14,7 +15,7 @@ from app.models.book import Book
 from app.models.book_text import BookTextChunk
 from app.models.companion import CompanionConversation, CompanionMessage
 from app.services.book_files import contents_epub
-from app.services.epub_text import extract_text_up_to
+from app.services.epub_text import extract_full_text, extract_text_up_to
 from app.services.llm import ChatMessage, LLMStream, get_companion_provider
 from app.services.settings import get_all_settings
 from app.services.text_chunking import is_meta_echo_summary
@@ -212,6 +213,66 @@ async def _build_context_from_chunks(
     return "\n\n---\n\n".join(parts) if parts else None
 
 
+# As many pages as are looked at for a PDF, however little is on them.
+_MAX_PDF_PAGES = 100
+
+
+def _pages_context(pages: list[tuple[int, str]], current: int) -> str:
+    """A PDF's text up to the page the reader is on: that page and those
+    before it, as many as there is room for. (A chunk of a PDF is one page,
+    so what is a chapter to other books has no summary of its own here.)
+
+    ``pages`` are (index, text), the latest first."""
+    parts: list[str] = []
+    room = MAX_CURRENT_SECTION_CHARS
+    for index, text in pages:
+        if index > current:
+            continue
+        text = text.strip()
+        if len(text) > room:
+            # Of the page being read the beginning, of one before it the
+            # end: what is next to the rest.
+            text = text[:room] if index == current else f"…{text[-room:]}"
+        if text:
+            parts.append(f"[Page {index + 1}]\n{text}")
+            room -= len(text)
+        if room <= 0:
+            break
+    heading = f"THE BOOK'S PAGES UP TO PAGE {current + 1}, WHICH THE USER IS ON:"
+    return "\n\n".join([heading, *reversed(parts)]) if parts else ""
+
+
+async def _build_pdf_context(
+    db: AsyncSession, book: Book, current_page: int | None
+) -> str:
+    if current_page is None:
+        # (Any page could be one the user has yet to read.)
+        return "(Which page the user is on is not known.)"
+    result = await db.execute(
+        select(BookTextChunk.spine_index, BookTextChunk.text)
+        .where(
+            BookTextChunk.book_id == book.id,
+            BookTextChunk.spine_index <= current_page,
+        )
+        .order_by(BookTextChunk.spine_index.desc())
+        .limit(_MAX_PDF_PAGES)
+    )
+    pages = [(row.spine_index, row.text) for row in result]
+    if not pages:
+        # Not extracted yet — or there is no text up to here.
+        try:
+            chunks = await asyncio.to_thread(
+                extract_full_text, await contents_epub(book), 10_000_000
+            )
+            pages = [(chunk.spine_index, chunk.text) for chunk in reversed(chunks)]
+        except Exception:
+            logger.warning(f"Failed to extract text from book {book.id}", exc_info=True)
+    return (
+        _pages_context(pages, current_page)
+        or "(The book has no text up to the page the user is on.)"
+    )
+
+
 async def build_system_prompt(
     db: AsyncSession,
     book: Book,
@@ -225,10 +286,13 @@ async def build_system_prompt(
 
     current_spine, node_idx = _parse_cfi(current_cfi)
 
-    # Try chunk-based context first (summaries + current raw text)
-    book_context = await _build_context_from_chunks(
-        db, book.id, current_spine, node_idx
-    )
+    if book.format == "pdf":
+        book_context = await _build_pdf_context(db, book, current_spine)
+    else:
+        # Try chunk-based context first (summaries + current raw text)
+        book_context = await _build_context_from_chunks(
+            db, book.id, current_spine, node_idx
+        )
 
     # Fallback: raw text extraction (no chunks in DB yet)
     if not book_context:

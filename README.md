@@ -50,8 +50,8 @@ who have never used Calibre.
 Upload **EPUB, PDF, MOBI, AZW3, FB2, TXT, CBZ, CBR or CB7**. Everything but
 PDF becomes EPUB on the way in, so a Kindle book gets the same highlights,
 search, offline reading and KOReader sync as any other. The original file is
-kept. A PDF stays as it is and is read page by page; highlights and search
-inside the book do not work in PDFs yet.
+kept. A PDF stays as it is and is read page by page, with highlights and
+search too, as long as it has text and is not only scanned pictures.
 
 ### Fast with large libraries
 

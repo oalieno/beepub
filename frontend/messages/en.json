@@ -442,6 +442,7 @@
   "reader_search_placeholder": "Search...",
   "reader_search_searching": "Searching... ({count} found)",
   "reader_search_no_results": "No results found.",
+  "reader_search_page": "Page {page}",
   "reader_search_results": "{count} results",
   "reader_search_empty_prompt": "Type to search in this book.",
   "admin_page_title": "Admin - BeePub",

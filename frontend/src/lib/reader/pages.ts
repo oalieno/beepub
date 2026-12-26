@@ -118,17 +118,21 @@ export async function readPages(
  * The PDF a book's pages are drawn from, and its pages. The server gives a
  * PDF as an EPUB with a document for every page; that EPUB names the PDF in
  * its manifest, and pages.json beside it holds the pages' sizes, so that
- * the documents need not be read. Null for any other book.
+ * the documents need not be read. `text` is the file with all of its text,
+ * when there is any: a scanned PDF has none, nor does a copy made before
+ * the text's places were kept. Null for any other book.
  */
 export async function pdfPages(
   book: Book,
   loader: BookLoader,
-): Promise<{ pdf: string; pages: PageEntry[] } | null> {
-  const pdf = book.resources?.manifest?.find(
+): Promise<{ pdf: string; pages: PageEntry[]; text: string | null } | null> {
+  const manifest = book.resources?.manifest;
+  const pdf = manifest?.find(
     (item) => item.mediaType === "application/pdf",
   )?.href;
   if (!pdf) return null;
-  const list = await loader.loadText(pdf.replace(/[^/]*$/, "pages.json"));
+  const beside = (name: string) => pdf.replace(/[^/]*$/, name);
+  const list = await loader.loadText(beside("pages.json"));
   // (An EPUB may carry a PDF of its own, as an attachment.)
   if (!list) return null;
   const { pages: sizes } = JSON.parse(list) as { pages: [number, number][] };
@@ -144,7 +148,9 @@ export async function pdfPages(
     picture: false,
     cfi: pageCfi(book, index),
   }));
-  return { pdf, pages };
+  const text = beside("text.json");
+  const hasText = manifest?.some((item) => item.href === text);
+  return { pdf, pages, text: hasText ? text : null };
 }
 
 /**

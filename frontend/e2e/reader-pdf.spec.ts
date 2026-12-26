@@ -337,7 +337,7 @@ test("a login that runs out while reading is renewed", async ({ page }) => {
   expect(refused).toBe(true);
 });
 
-test("what needs text is not offered", async ({ page }) => {
+test("a PDF without text offers nothing that needs it", async ({ page }) => {
   await page.route("**/api/ai/status", (route) =>
     route.fulfill({
       json: { companion: true, tag: true, image: true, embedding: true },

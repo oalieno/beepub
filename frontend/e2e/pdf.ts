@@ -6,13 +6,27 @@ import { LIBRARY_NAME } from "./helpers";
  * page and no binary has to be kept.
  */
 
+/** Text in Courier, every character of which is 0.6 of the size wide. */
+export interface PdfText {
+  text: string;
+  /** Where its first character begins, on its baseline, from the top left
+   *  of the page. */
+  x: number;
+  y: number;
+  /** 15 when left out: 9 points a character. */
+  size?: number;
+  /** Runs down the page instead of across. */
+  down?: boolean;
+}
+
 export interface PdfPage {
   /** Points; A5 when left out. */
   size?: [number, number];
   rotate?: number;
   crop?: [number, number, number, number];
   /** The page's drawing, in PDF's own operators. */
-  draw: string;
+  draw?: string;
+  text?: PdfText[];
   /** Bytes of noise drawn as a picture in a corner of the page: weight. */
   noise?: number;
 }
@@ -39,9 +53,20 @@ export function buildPdf(
   add(""); // the catalog, once the rest is numbered
   add("");
   const kids: number[] = [];
+  const font = pages.some((page) => page.text)
+    ? add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>")
+    : 0;
   for (const page of pages) {
+    const [width, height] = page.size ?? [420, 595];
     let resources = "";
-    let draw = page.draw;
+    let draw = page.draw ?? "";
+    if (page.text) {
+      resources += `/Font << /F ${font} 0 R >>`;
+      for (const { text, x, y, size = 15, down } of page.text)
+        draw +=
+          `\n0 0 0 rg BT /F ${size} Tf ${down ? "0 -1 1 0" : "1 0 0 1"} ` +
+          `${x} ${height - y} Tm (${text.replace(/[\\()]/g, "\\$&")}) Tj ET`;
+    }
     if (page.noise) {
       const side = Math.floor(Math.sqrt(page.noise / 3));
       const image = add(
@@ -50,11 +75,10 @@ export function buildPdf(
           noise(side * side * 3),
         ),
       );
-      resources = `/XObject << /Noise ${image} 0 R >>`;
+      resources += `/XObject << /Noise ${image} 0 R >>`;
       draw += "\nq 40 0 0 40 0 0 cm /Noise Do Q";
     }
     const content = add(stream("", Buffer.from(draw)));
-    const [width, height] = page.size ?? [420, 595];
     kids.push(
       add(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}]` +

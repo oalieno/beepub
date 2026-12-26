@@ -22,6 +22,10 @@
 
   let query = $state("");
   let results = $state<SearchResult[]>([]);
+  // A common word has thousands of hits in a long book: they are listed as
+  // the reader gets to them.
+  const LISTED_AT_ONCE = 200;
+  let listed = $state(LISTED_AT_ONCE);
   let searching = $state(false);
   let searched = $state(false);
   let abortController: AbortController | null = null;
@@ -57,6 +61,7 @@
     searching = true;
     searched = false;
     results = [];
+    listed = LISTED_AT_ONCE;
 
     try {
       await onsearch?.(
@@ -168,7 +173,17 @@
   </div>
 
   <!-- Results -->
-  <div class="flex-1 overflow-y-auto">
+  <div
+    class="flex-1 overflow-y-auto"
+    onscroll={(e) => {
+      const { scrollTop, clientHeight, scrollHeight } = e.currentTarget;
+      if (
+        scrollTop + 2 * clientHeight > scrollHeight &&
+        listed < results.length
+      )
+        listed += LISTED_AT_ONCE;
+    }}
+  >
     {#if searching}
       <div class="flex items-center justify-center gap-2 py-8">
         <LoaderCircle
@@ -201,7 +216,7 @@
           {m.reader_search_results({ count: String(results.length) })}
         </p>
         <div class="flex flex-col gap-0.5 mt-1">
-          {#each results as result}
+          {#each results.slice(0, listed) as result}
             <button
               class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors {darkMode
                 ? 'hover:bg-ink-800 text-ink-300'

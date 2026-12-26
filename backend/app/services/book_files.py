@@ -1,6 +1,9 @@
 """What a book's row owns on disk and in the tables derived from its file."""
 
 import asyncio
+import contextlib
+import fcntl
+import logging
 import os
 import uuid
 
@@ -9,9 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.book import Book
 from app.models.book_text import BookTextChunk
-from app.services.pdf_pages import make_page_epub
+from app.services.pdf_pages import PdfError, is_current, make_page_epub
 from app.services.pdf_reading import make_reading_copy, mark_read
 from app.services.storage import get_page_epub_path, get_reading_pdf_path
+
+logger = logging.getLogger(__name__)
 
 
 def made_from_pdf(book_id: uuid.UUID) -> list[str]:
@@ -42,16 +47,59 @@ def file_type(book: Book) -> tuple[str, str]:
     return "application/epub+zip", ".epub"
 
 
-async def contents_epub(book: Book) -> str:
+async def contents_epub(book: Book, *, current: bool = False) -> str:
     """The EPUB to read what is in the book from: its file, or for a PDF
-    the one made of its pages — which is made again should it be gone."""
+    the one made of its pages — which is made again should it be gone.
+
+    One from before something was added to them is made again too, which
+    takes a long book some twenty seconds: meanwhile the old one is as good
+    as it was, unless the caller asks for the ``current`` one."""
     if book.format != "pdf":
         return book.file_path
     path = get_page_epub_path(book.id)
-    if not os.path.exists(path):
+    exists = os.path.exists(path)
+    if exists and (path in _left_as_they_are or is_current(path)):
+        return path
+    # The reader asks for many parts of a book at once: they wait for one
+    # and the same making of it, which goes on should a request be dropped.
+    making = _being_made.get(path)
+    if making is None:
         title = book.display_title or ""
-        await asyncio.to_thread(make_page_epub, book.file_path, path, title)
+        making = asyncio.create_task(
+            asyncio.to_thread(make_pages, book.file_path, path, title)
+        )
+        _being_made[path] = making
+        making.add_done_callback(lambda _: _being_made.pop(path, None))
+    if current or not exists:
+        await asyncio.shield(making)
     return path
+
+
+_being_made: dict[str, asyncio.Task[None]] = {}
+# Page EPUBs of an earlier make that could not be made again. The book is
+# read from them as before, and it is not tried on every request.
+_left_as_they_are: set[str] = set()
+
+
+def make_pages(pdf_path: str, path: str, title: str) -> None:
+    """Make a PDF's page EPUB, unless there is a current one."""
+    try:
+        old = open(path, "rb")
+    except FileNotFoundError:
+        make_page_epub(pdf_path, path, title)
+        return
+    with old:
+        # Another process may be at it: whoever holds the old file makes the
+        # new one. (A file system without locks: at worst it is made twice.)
+        with contextlib.suppress(OSError):
+            fcntl.flock(old, fcntl.LOCK_EX)
+        if is_current(path):
+            return
+        try:
+            make_page_epub(pdf_path, path, title)
+        except (PdfError, OSError) as exc:
+            logger.warning("The pages of %s stay as they were: %s", pdf_path, exc)
+            _left_as_they_are.add(path)
 
 
 async def reading_pdf(book: Book) -> str:

@@ -7,6 +7,11 @@ tools read it as they read any EPUB. The reader takes the pages' sizes from
 ``pages.json`` and draws them from the PDF, which the package names as
 ``book.pdf`` though the archive does not hold it.
 
+So that text can be selected on the drawn page, every paragraph says where
+its characters are (``data-at``, see Paragraph), and ``text.json`` has the
+paragraphs of the whole book, to search it by. A book without any text has
+no ``text.json``.
+
 PDFium runs in a process of its own (``python -m app.services.pdf_pages``,
 see isolated.py): a file that breaks it is a refused upload.
 """
@@ -17,6 +22,8 @@ import ctypes
 import io
 import json
 import logging
+import math
+import os
 import re
 import shutil
 import statistics
@@ -26,7 +33,7 @@ import tempfile
 import uuid
 import zipfile
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
@@ -42,6 +49,9 @@ logger = logging.getLogger(__name__)
 MAX_PAGES = 20_000
 # Where the page EPUB says the PDF is.
 PDF_ENTRY = "OEBPS/book.pdf"
+# The archive's comment, at the very end of the file. To be counted up when
+# what is in a page EPUB changes: those made before are then made again.
+_FORMAT = b"BeePub pages 2"
 
 _TIME_LIMIT = 300  # seconds; an 889-page book takes a few
 _COVER_SIZE = 1600  # pixels, the longer side
@@ -72,6 +82,15 @@ def make_page_epub(pdf_path: str, out_path: str, title_hint: str) -> None:
         unfinished.replace(out)
     finally:
         unfinished.unlink(missing_ok=True)
+
+
+def is_current(page_epub: str) -> bool:
+    """Whether a page EPUB is as they are made now. (Asked on every request
+    for a part of one, so by its last few bytes.)"""
+    with open(page_epub, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        f.seek(max(0, size - len(_FORMAT)))
+        return f.read() == _FORMAT
 
 
 def device_copy(pdf_path: str, page_epub: str, scratch_dir: str) -> BinaryIO:
@@ -119,13 +138,24 @@ class _Entry:
     children: list[_Entry] = field(default_factory=list)
 
 
+# Where a character is on the page as it is shown: left, top, right and
+# bottom, in points from the page's top left corner.
+_Box = tuple[float, float, float, float]
+_FAR = 100_000  # points: no page is that large
+
+
 @dataclass
 class _Line:
     text: str
+    # (These are the PDF's own coordinates, which go up the page.)
     left: float
     right: float
     bottom: float
     top: float
+    # For every character of the text its box, if it has one.
+    boxes: list[_Box | None]
+    # Which way the letters face: where the next one would be.
+    facing: str = "r"
 
     @property
     def height(self) -> float:
@@ -142,6 +172,8 @@ _UNSPACED_RE = re.compile(
     "[\u2e80-\u303f\u3040-\u30ff\u3100-\u31ff\u3400-\u4dbf\u4e00-\u9fff"
     "\uf900-\ufaff\uff00-\uffef\U00020000-\U0003ffff]"
 )
+# What PDFium puts for the hyphen of a word broken at a line's end.
+_BROKEN = (0x02, 0xFFFE)
 _SENTENCE_END = tuple(".!?:;\"'”’。！？：；」』）…")
 
 
@@ -149,16 +181,150 @@ def clean(text: str) -> str:
     return " ".join(_UNPRINTABLE_RE.sub("", text).split())
 
 
-def join_lines(first: str, second: str) -> str:
-    """Two lines of one paragraph as running text."""
-    if first.endswith("\xad"):  # a word broken at the line's end
-        return first[:-1] + second
-    if _UNSPACED_RE.match(first[-1]) or _UNSPACED_RE.match(second[0]):
-        return first + second
-    return f"{first} {second}"
+@dataclass
+class Paragraph:
+    text: str
+    # Where its characters are on the page. For each of its runs (a line, or
+    # as much of one as lies together), with ";" between them:
+    #     offset x y width height direction advance advance …
+    # A run starts at that offset in the text, is in that box, and goes to
+    # the right, left, down or up (r, l, d, u). Every UTF-16 unit of it has
+    # an advance: how much further it takes the run. Offsets count UTF-16
+    # units; the rest is in tenths of a point.
+    at: str
 
 
-def paragraphs(lines: list[_Line]) -> list[str]:
+def _joined(lines: list[_Line]) -> Paragraph:
+    """The lines of one paragraph as running text."""
+    text = ""
+    parts: list[tuple[str | None, list[int]]] = []
+    for line, after in zip(lines, [*lines[1:], None], strict=True):
+        chars = [
+            (char, box)
+            for char, box in zip(line.text, line.boxes, strict=True)
+            if char != "\xad"
+        ]
+        if after and not (
+            line.text.endswith("\xad")  # a word broken at the line's end
+            or _UNSPACED_RE.match(line.text[-1])
+            or _UNSPACED_RE.match(after.text[0])
+        ):
+            chars.append((" ", None))
+        text += "".join(char for char, _ in chars)
+        for place, advances in _where(chars, line.facing):
+            # (One of which nothing is known goes with the one before it, or
+            # the one after.)
+            if parts and (place is None or parts[-1][0] is None):
+                before, earlier = parts.pop()
+                place, advances = before or place, earlier + advances
+            parts.append((place, advances))
+    at = []
+    offset = 0
+    for place, advances in parts:
+        if place:
+            at.append(" ".join(map(str, [offset, place, *advances])))
+        offset += len(advances)
+    return Paragraph(text, ";".join(at))
+
+
+# For each direction: which sides of a box a character starts and ends at,
+# whether that way coordinates grow, and which sides are along it.
+_SIDES = {
+    "r": (0, 2, 1, 1, 3),
+    "l": (2, 0, -1, 1, 3),
+    "d": (1, 3, 1, 0, 2),
+    "u": (3, 1, -1, 0, 2),
+}
+
+
+def _where(
+    chars: list[tuple[str, _Box | None]], facing: str
+) -> list[tuple[str | None, list[int]]]:
+    """The places of a line's runs, and their characters' advances.
+
+    What PDFium takes for one line goes on in the next where a word is
+    broken, and a character may be anywhere after another."""
+    direction = _direction([box for _, box in chars if box]) or facing
+    first, _, sign, near, far = _SIDES[direction]
+    runs: list[list[tuple[str, _Box | None]]] = [[]]
+    band: tuple[float, float] | None = None  # what the run is within
+    before = 0.0
+    for char in chars:
+        if box := char[1]:
+            start, low, high = sign * box[first], box[near], box[far]
+            if band and (
+                start < before - (high - low) or low >= band[1] or high <= band[0]
+            ):
+                runs.append([])
+                band = None
+            band = (min(band[0], low), max(band[1], high)) if band else (low, high)
+            before = start
+        runs[-1].append(char)
+    return [_place(run, direction) for run in runs]
+
+
+def _place(
+    chars: list[tuple[str, _Box | None]], direction: str
+) -> tuple[str | None, list[int]]:
+    known = [box for _, box in chars if box]
+    if not known:
+        return None, [0 for char, _ in chars for _ in range(_units(char))]
+    left = round(min(box[0] for box in known) * 10)
+    top = round(min(box[1] for box in known) * 10)
+    right = round(max(box[2] for box in known) * 10)
+    bottom = round(max(box[3] for box in known) * 10)
+    first, last, sign, *_ = _SIDES[direction]
+    origin = (left, top, right, bottom)[first]
+    # From where to where each character is along the run. (Boxes overlap a
+    # little, and a space of PDFium's making has none.)
+    starts: list[int] = []
+    end = 0  # of the last character that has a box
+    unknown = 0  # characters since
+    for _, box in chars:
+        if box is None:
+            unknown += 1
+            continue
+        start = sign * (round(box[first] * 10) - origin)
+        start = max(start, starts[-1]) if starts else 0
+        if unknown:
+            # The first of them takes the gap.
+            gap = min(max(end, starts[-1]), start) if starts else 0
+            starts += [gap, *[start] * (unknown - 1)]
+            unknown = 0
+        starts.append(start)
+        end = sign * (round(box[last] * 10) - origin)
+    end = max(end, starts[-1])
+    ends = [*starts[1:], *[end] * (unknown + 1)]
+    starts += [end] * unknown
+    advances = []
+    for (char, _), start, stop in zip(chars, starts, ends, strict=True):
+        advances += [stop - start, *[0] * (_units(char) - 1)]
+    return f"{left} {top} {right - left} {bottom - top} {direction}", advances
+
+
+def _units(char: str) -> int:
+    return 2 if char > "\uffff" else 1
+
+
+def _direction(boxes: list[_Box]) -> str | None:
+    """Which way a line runs: where most of its characters are from the one
+    before. (Letters that stand upright may be written downwards.)"""
+    steps = {"r": 0, "l": 0, "d": 0, "u": 0}
+    for one, other in zip(boxes[:50], boxes[1:50], strict=False):
+        across = (other[0] + other[2] - one[0] - one[2]) / 2
+        down = (other[1] + other[3] - one[1] - one[3]) / 2
+        step = max(abs(across), abs(down))
+        if not 0 < step < 3 * max(one[2] - one[0], one[3] - one[1]):
+            continue  # over the other one, or somewhere else
+        if abs(across) == step:
+            steps["r" if across > 0 else "l"] += 1
+        else:
+            steps["d" if down > 0 else "u"] += 1
+    way = max(steps, key=steps.__getitem__)
+    return way if steps[way] else None
+
+
+def paragraphs(lines: list[_Line]) -> list[Paragraph]:
     """The page's lines put together into paragraphs, as far as their
     places on the page tell: a gap, another size of type, an indent, or a
     sentence that ends well before the margin."""
@@ -167,25 +333,38 @@ def paragraphs(lines: list[_Line]) -> list[str]:
     upright = sum(line.height > line.right - line.left for line in lines)
     if upright * 2 > len(lines):  # vertical text, seen lying on its side
         lines = [
-            _Line(line.text, -line.top, -line.bottom, line.left, line.right)
+            replace(
+                line,
+                left=-line.top,
+                right=-line.bottom,
+                bottom=line.left,
+                top=line.right,
+            )
             for line in lines
         ]
     drops = [a.bottom - b.bottom for a, b in zip(lines, lines[1:], strict=False)]
     pitch = statistics.median([d for d in drops if d > 0] or [0])
     right = max(line.right for line in lines)
-    found = [lines[0].text]
+    found = [[lines[0]]]
     for before, line, drop in zip(lines, lines[1:], drops, strict=False):
         size = min(before.height, line.height)
         # (Going up the page is a new column, and says nothing.)
         apart = drop > 1.4 * pitch
         resized = max(before.height, line.height) > 1.3 * size
-        indented = drop > 0 and size < line.left - before.left < 5 * size
+        # (Under a number or a bullet the second line is further in than the
+        # first: there the sentence goes on.)
+        goes_on = not before.text.endswith(_SENTENCE_END) and (
+            line.text[0].islower() or before.right > right - 3 * size
+        )
+        indented = (
+            drop > 0 and size < line.left - before.left < 5 * size and not goes_on
+        )
         ended = before.right < right - 3 * size and before.text.endswith(_SENTENCE_END)
         if apart or resized or indented or ended:
-            found.append(line.text)
+            found.append([line])
         else:
-            found[-1] = join_lines(found[-1], line.text)
-    return [text.replace("\xad", "") for text in found]
+            found[-1].append(line)
+    return [_joined(some) for some in found]
 
 
 def is_junk_title(title: str) -> bool:
@@ -233,6 +412,67 @@ def find_isbn(text: str) -> str | None:
             if len(digits) >= length and is_valid_isbn(digits[:length]):
                 return digits[:length]
     return None
+
+
+class _Shown:
+    """From a page's own coordinates to those of the page as it is shown,
+    cropped and turned."""
+
+    def __init__(self, page) -> None:
+        self._left, self._bottom, self._right, self._top = page.get_bbox()
+        self._turned = page.get_rotation() // 90  # clockwise
+
+    def box(self, rect) -> _Box | None:
+        left, top, right, bottom = rect.left, rect.top, rect.right, rect.bottom
+        if left == right and bottom == top:
+            return None
+        # (What a damaged file says may be no number at all.)
+        if not (-_FAR < left <= right < _FAR and -_FAR < bottom <= top < _FAR):
+            return None
+        if self._turned == 0:
+            return (
+                left - self._left,
+                self._top - top,
+                right - self._left,
+                self._top - bottom,
+            )
+        if self._turned == 1:
+            return (
+                bottom - self._bottom,
+                left - self._left,
+                top - self._bottom,
+                right - self._left,
+            )
+        if self._turned == 2:
+            return (
+                self._right - right,
+                bottom - self._bottom,
+                self._right - left,
+                top - self._bottom,
+            )
+        return (
+            self._top - top,
+            self._right - right,
+            self._top - bottom,
+            self._right - left,
+        )
+
+    def facing(self, angle: float) -> str:
+        """The direction of a character turned by an angle (clockwise)."""
+        if not math.isfinite(angle):
+            return "r"
+        return "rdlu"[(round(angle / (math.pi / 2)) + self._turned) % 4]
+
+
+def _around(one: _Box | None, other: _Box | None) -> _Box | None:
+    if not one or not other:
+        return one or other
+    return (
+        min(one[0], other[0]),
+        min(one[1], other[1]),
+        max(one[2], other[2]),
+        max(one[3], other[3]),
+    )
 
 
 class _Pdf:
@@ -294,7 +534,7 @@ class _Pdf:
             path.append(entry)
         return _reachable(top)
 
-    def page(self, index: int) -> tuple[float, float, list[str]]:
+    def page(self, index: int) -> tuple[float, float, list[Paragraph]]:
         """The page's width and height in points, as it is shown (cropped
         and turned), and its text. A damaged page is an empty one: the rest
         of the book can still be read."""
@@ -305,7 +545,7 @@ class _Pdf:
             page = self._doc[index]
             size = page.get_size()
             textpage = page.get_textpage()
-            texts = paragraphs(list(self._lines(textpage)))
+            texts = paragraphs(list(self._lines(textpage, _Shown(page))))
             textpage.close()
             page.close()
         except pypdfium2.PdfiumError as exc:
@@ -316,7 +556,7 @@ class _Pdf:
             width, height = 612, 792
         return width, height, texts
 
-    def _lines(self, textpage) -> Iterator[_Line]:
+    def _lines(self, textpage, shown: _Shown) -> Iterator[_Line]:
         raw = self._raw
         count = max(raw.FPDFText_CountChars(textpage), 0)
         codes = [raw.FPDFText_GetUnicode(textpage, i) for i in range(count)]
@@ -327,36 +567,70 @@ class _Pdf:
         unknown = sum(raw.FPDFText_HasUnicodeMapError(textpage, i) == 1 for i in sample)
         if unknown * 4 > len(sample):
             return
+        rects = (raw.FS_RECTF * count)()
+        for i in range(count):
+            if codes[i] > 0x20:
+                raw.FPDFText_GetLooseCharBox(textpage, i, rects[i])
         start = 0
         for end in range(count + 1):
-            if end < count and codes[end] not in (0x0A, 0x0D):
+            # (Where a word is broken PDFium puts a mark for the hyphen, and
+            # no line's end after it.)
+            broken = end > start and codes[end - 1] in _BROKEN
+            if end < count and codes[end] not in (0x0A, 0x0D) and not broken:
                 continue
-            line = self._line(textpage, codes, start, end)
+            line = self._line(textpage, shown, codes, rects, start, end)
             if line:
                 yield line
-            start = end + 1
+            start = end if broken else end + 1
 
-    def _line(self, textpage, codes: list[int], start: int, end: int) -> _Line | None:
+    def _line(
+        self, textpage, shown: _Shown, codes: list[int], rects, start: int, end: int
+    ) -> _Line | None:
         broken = end > start and (
-            codes[end - 1] in (0x02, 0xFFFE)  # what PDFium puts for the hyphen
+            codes[end - 1] in _BROKEN
             or self._raw.FPDFText_IsHyphen(textpage, end - 1) == 1
         )
-        units = [c for c in codes[start : end - broken] if c <= 0x10FFFF]
-        text = "".join(map(chr, units))
-        # (Characters past the first plane may come as surrogate pairs.)
-        text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
-        text = clean(text)
+        text: list[str] = []
+        boxes: list[_Box | None] = []
+        spaced = False
+        i = start
+        while i < end - broken:
+            code, box = codes[i], shown.box(rects[i])
+            i += 1
+            # (Characters past the first plane may come as surrogate pairs.)
+            if 0xD800 <= code < 0xDC00 and i < end - broken:
+                low = codes[i]
+                if 0xDC00 <= low < 0xE000:
+                    code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+                    box = _around(box, shown.box(rects[i]))
+                    i += 1
+            char = chr(code) if code <= 0x10FFFF else "\ufffd"
+            if not "!" <= char <= "~" and _UNPRINTABLE_RE.match(char):
+                continue
+            if char.isspace():
+                spaced = True
+                continue
+            if spaced and text:
+                text.append(" ")
+                boxes.append(None)
+            spaced = False
+            text.append(char)
+            boxes.append(box)
         if not text:
             return None
+        if broken:
+            text.append("\xad")
+            boxes.append(None)
         inked = [i for i in range(start, end) if codes[i] > 0x20]
-        left, bottom, right, top = textpage.get_charbox(inked[0], loose=True)
-        last = textpage.get_charbox(inked[-1], loose=True)
+        first, last = rects[inked[0]], rects[inked[-1]]
         return _Line(
-            text=text + "\xad" * broken,
-            left=min(left, last[0]),
-            right=max(right, last[2]),
-            bottom=min(bottom, last[1]),
-            top=max(top, last[3]),
+            text="".join(text),
+            left=min(first.left, last.left),
+            right=max(first.right, last.right),
+            bottom=min(first.bottom, last.bottom),
+            top=max(first.top, last.top),
+            boxes=boxes,
+            facing=shown.facing(self._raw.FPDFText_GetCharAngle(textpage, inked[0])),
         )
 
     def cover(self) -> bytes | None:
@@ -421,7 +695,7 @@ _CONTAINER = """\
 
 
 def _page_name(index: int) -> str:
-    return f"p{index + 1:04d}.xhtml"
+    return f"page-{index + 1:04d}.xhtml"
 
 
 def _document(lang: str, title: str, head: str, body: str) -> str:
@@ -453,29 +727,37 @@ def convert(pdf_path: str, out_path: str, title_hint: str) -> None:
     outline = pdf.outline()
     chapters = _chapter_titles(outline, len(pdf))
     sizes: list[list[float]] = []
+    words: list[list[str]] = []
     isbn: str | None = None
 
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as epub:
+        epub.comment = _FORMAT
         epub.writestr("mimetype", "application/epub+zip", zipfile.ZIP_STORED)
         epub.writestr("META-INF/container.xml", _CONTAINER)
         for index, chapter in enumerate(chapters):
             width, height, texts = pdf.page(index)
             sizes.append([round(width, 2), round(height, 2)])
+            words.append([p.text for p in texts])
             if not isbn and (
                 index < _ISBN_PAGES or index >= len(chapters) - _ISBN_PAGES
             ):
-                isbn = find_isbn("\n".join(texts))
+                isbn = find_isbn("\n".join(p.text for p in texts))
             viewport = (
                 '<meta name="viewport" content="'
                 f'width={round(width)}, height={round(height)}"/>\n'
             )
-            body = "".join(f"<p>{escape(text)}</p>\n" for text in texts)
+            body = "".join(f'<p data-at="{p.at}">{escape(p.text)}</p>\n' for p in texts)
             epub.writestr(
                 f"OEBPS/{_page_name(index)}", _document(lang, chapter, viewport, body)
             )
         epub.writestr("OEBPS/pages.json", json.dumps({"pages": sizes}))
+        has_text = any(any(page) for page in words)
+        if has_text:
+            epub.writestr(
+                "OEBPS/text.json", json.dumps({"pages": words}, ensure_ascii=False)
+            )
         toc = f'<nav epub:type="toc" id="toc">\n{_nav_list(outline or [_Entry(title, 0)])}</nav>\n'
-        epub.writestr("OEBPS/nav.xhtml", _document(lang, title, "", toc))
+        epub.writestr("OEBPS/toc.xhtml", _document(lang, title, "", toc))
         cover = pdf.cover()
         if cover:
             epub.writestr("OEBPS/cover.jpg", cover, zipfile.ZIP_STORED)
@@ -487,6 +769,7 @@ def convert(pdf_path: str, out_path: str, title_hint: str) -> None:
                 isbn=isbn,
                 lang=lang,
                 pages=len(chapters),
+                text=has_text,
                 cover=bool(cover),
                 rtl=pdf.right_to_left(),
             ),
@@ -500,6 +783,7 @@ def _package(
     isbn: str | None,
     lang: str,
     pages: int,
+    text: bool,
     cover: bool,
     rtl: bool,
 ) -> str:
@@ -517,10 +801,14 @@ def _package(
         '<meta property="rendition:spread">auto</meta>',
     ]
     manifest = [
-        '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
+        '<item id="nav" href="toc.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
         '<item id="pdf" href="book.pdf" media-type="application/pdf"/>',
         '<item id="pages" href="pages.json" media-type="application/json"/>',
     ]
+    if text:
+        manifest.append(
+            '<item id="text" href="text.json" media-type="application/json"/>'
+        )
     if cover:
         metadata.append('<meta name="cover" content="cover-image"/>')
         manifest.append(

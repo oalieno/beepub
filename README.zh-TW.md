@@ -42,7 +42,7 @@ BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏�
 
 ### 自動轉檔
 
-支援上傳 **EPUB、PDF、MOBI、AZW3、FB2、TXT、CBZ、CBR、CB7**，除 PDF 外皆自動轉換為 EPUB。Kindle 格式的書同樣能使用畫線、搜尋、離線閱讀與 KOReader 同步，原始檔案會保留。PDF 維持原檔，以原本的版面逐頁閱讀，目前尚不支援畫線與書內搜尋。
+支援上傳 **EPUB、PDF、MOBI、AZW3、FB2、TXT、CBZ、CBR、CB7**，除 PDF 外皆自動轉換為 EPUB。Kindle 格式的書同樣能使用畫線、搜尋、離線閱讀與 KOReader 同步，原始檔案會保留。PDF 維持原檔，以原本的版面逐頁閱讀，同樣支援畫線與書內搜尋（僅含掃描影像、沒有文字的 PDF 除外）。
 
 ### 大型書庫也能快速瀏覽
 

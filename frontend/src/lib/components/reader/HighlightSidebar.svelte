@@ -27,6 +27,7 @@
   let {
     highlights = [],
     illustrations = [],
+    illustrated = true,
     bookId = "",
     darkMode = false,
     brokenIds,
@@ -42,6 +43,8 @@
   }: {
     highlights?: HighlightOut[];
     illustrations?: IllustrationOut[];
+    /** The book can have illustrations made for it. */
+    illustrated?: boolean;
     bookId?: string;
     darkMode?: boolean;
     brokenIds?: Set<string>;
@@ -115,25 +118,27 @@
           >
         {/if}
       </button>
-      <button
-        class="px-2.5 py-1 rounded-md text-xs font-medium transition-colors {activeTab ===
-        'illustrations'
-          ? darkMode
-            ? 'bg-ink-800 text-ink-200'
-            : 'bg-secondary text-foreground'
-          : darkMode
-            ? 'text-ink-500 hover:text-ink-300'
-            : 'text-muted-foreground hover:text-foreground'}"
-        onclick={() => (activeTab = "illustrations")}
-      >
-        {m.reader_illustration_tab()}
-        {#if illustrations.length > 0}
-          <span
-            class="ml-1 {darkMode ? 'text-ink-500' : 'text-muted-foreground'}"
-            >{illustrations.length}</span
-          >
-        {/if}
-      </button>
+      {#if illustrated}
+        <button
+          class="px-2.5 py-1 rounded-md text-xs font-medium transition-colors {activeTab ===
+          'illustrations'
+            ? darkMode
+              ? 'bg-ink-800 text-ink-200'
+              : 'bg-secondary text-foreground'
+            : darkMode
+              ? 'text-ink-500 hover:text-ink-300'
+              : 'text-muted-foreground hover:text-foreground'}"
+          onclick={() => (activeTab = "illustrations")}
+        >
+          {m.reader_illustration_tab()}
+          {#if illustrations.length > 0}
+            <span
+              class="ml-1 {darkMode ? 'text-ink-500' : 'text-muted-foreground'}"
+              >{illustrations.length}</span
+            >
+          {/if}
+        </button>
+      {/if}
     </div>
     <button
       aria-label={m.common_close()}

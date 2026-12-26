@@ -11,7 +11,7 @@
  */
 import * as CFI from "./vendor/foliate/epubcfi.js";
 import type { Book } from "./core";
-import { cfiFromRange } from "./tcy";
+import { cfiFromRange, unwrapBoundaries, wholeText } from "./tcy";
 
 export interface QuoteSelector {
   text: string;
@@ -37,7 +37,41 @@ export interface AnchorReport {
   broken: string[];
 }
 
-const normalize = (s: string) => s.replace(/[\s ]+/g, " ").trim();
+export interface AnchorOptions {
+  /** Rendered section documents (the current one), so that a heal there
+   *  yields a CFI on the very DOM being drawn. */
+  liveDocs?: Map<number, Document>;
+  /** The sections a quote that has left its own may be in, when that can
+   *  be told without reading them all. */
+  mayHold?: (quote: string) => Promise<number[]>;
+  signal?: AbortSignal;
+}
+
+const QUOTE_CONTEXT = 48;
+
+/** W3C TextQuoteSelector-style context around a selection, taken from
+ *  the boundary text nodes — what re-anchors a highlight whose CFI
+ *  stops resolving after the book file is rewritten. The text nodes are
+ *  read as the book wrote them: one that a forced vertical layout split
+ *  around an upright number gives the context its unsplit self would. */
+export function quoteContext(range: Range): { prefix: string; suffix: string } {
+  let prefix = "";
+  let suffix = "";
+  const r = unwrapBoundaries(range);
+  const sc = r.startContainer;
+  if (sc.nodeType === Node.TEXT_NODE) {
+    const { text, offset } = wholeText(sc, r.startOffset);
+    prefix = text.slice(Math.max(0, offset - QUOTE_CONTEXT), offset);
+  }
+  const ec = r.endContainer;
+  if (ec.nodeType === Node.TEXT_NODE) {
+    const { text, offset } = wholeText(ec, r.endOffset);
+    suffix = text.slice(offset, offset + QUOTE_CONTEXT);
+  }
+  return { prefix, suffix };
+}
+
+export const normalize = (s: string) => s.replace(/[\s ]+/g, " ").trim();
 const isSpace = (ch: string) => /[\s ]/.test(ch);
 const CONTEXT = 20;
 
@@ -122,17 +156,15 @@ export function findQuote(doc: Document, q: QuoteSelector): Range | null {
 
 /**
  * Verify every anchor against the book and heal the ones that moved.
- * Best-effort and read-only: the caller applies the report. `liveDocs`
- * supplies rendered section documents (the current one) so a heal there
- * yields a CFI on the very DOM being drawn; other sections are parsed on
- * demand and cached for the sweep.
+ * Best-effort and read-only: the caller applies the report. Sections are
+ * parsed on demand and cached for the sweep.
  */
 export async function verifyAnchors(
-  book: Book,
+  book: Pick<Book, "sections" | "resolveCFI">,
   items: AnchorInput[],
-  options: { liveDocs?: Map<number, Document>; signal?: AbortSignal } = {},
+  options: AnchorOptions = {},
 ): Promise<AnchorReport> {
-  const { liveDocs, signal } = options;
+  const { liveDocs, mayHold, signal } = options;
   const healed: HealedAnchor[] = [];
   const broken: string[] = [];
   const docs = new Map<number, Document | null>();
@@ -201,7 +233,11 @@ export async function verifyAnchors(
     }
     // The quote left its section (file re-split) — sweep the whole spine.
     let found = false;
-    for (let i = 0; i < book.sections.length && !found; i++) {
+    const sweep = mayHold
+      ? await mayHold(normalize(item.text)).catch(() => [])
+      : book.sections.keys();
+    for (const i of sweep) {
+      if (found) break;
       if (i === home || signal?.aborted) continue;
       const doc = await docFor(i);
       const range = doc ? findQuote(doc, item) : null;

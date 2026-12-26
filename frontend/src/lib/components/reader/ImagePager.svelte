@@ -10,7 +10,9 @@
    * straight into <img> elements, so a page is one picture fitted to the
    * screen, two pictures side by side on a wide screen, or every picture
    * stacked in a vertical scroll for webtoons. A PDF comes here too: its
-   * pages are pictures drawn as they are needed (reader/pdf.ts).
+   * pages are pictures drawn as they are needed (reader/pdf.ts), and what
+   * text it has can be selected, highlighted and searched
+   * (pdf-text.svelte.ts).
    *
    * Position is the page: the stored CFI is the page's body, the same shape
    * the current reader restores from, and the percentage is the page's
@@ -39,6 +41,14 @@
     type PagerTurn,
   } from "#lib/reader/pages.ts";
   import {
+    drawMarks,
+    sheetOf,
+    type MarkSheet,
+    type PageMark,
+    type Side,
+  } from "#lib/reader/page-marks.ts";
+  import { around } from "#lib/reader/page-text.ts";
+  import {
     PageNotWanted,
     pageNumber,
     PdfPageImages,
@@ -49,6 +59,7 @@
     PageCurl,
     type CurlDirection,
     type CurlSheet,
+    type Point,
   } from "#lib/reader/curl.ts";
   import {
     flattenToc,
@@ -64,8 +75,16 @@
     ProgressState,
     SyncBackend,
   } from "#lib/reading/sync.ts";
+  import { toastStore } from "#lib/stores/toast.ts";
+  import type { HighlightOut } from "#lib/types.ts";
   import * as m from "#lib/paraglide/messages.js";
   import Spinner from "#lib/components/Spinner.svelte";
+  import { placeMenu } from "./highlight-menu-position";
+  import HighlightMenu from "./HighlightMenu.svelte";
+  import HighlightNoteEditor from "./HighlightNoteEditor.svelte";
+  import { copyPassage } from "./highlights.svelte.ts";
+  import { PdfText } from "./pdf-text.svelte.ts";
+  import type { SearchResult } from "./search";
 
   let {
     bookId,
@@ -74,6 +93,7 @@
     loader,
     pages: prepared = null,
     pdf = null,
+    text = null,
     initialCfi = null,
     darkMode = false,
     mode = "single",
@@ -81,6 +101,7 @@
     shift = false,
     padding = 0,
     pageTurn = "instant",
+    offline = false,
     onready,
     onerror,
     ontap,
@@ -92,6 +113,11 @@
     ondirection,
     onrestorefallback,
     onkosyncposition,
+    onpeekchange,
+    onhighlightschange,
+    onbrokenhighlights,
+    onshare,
+    oncompanion,
     onatend,
     onbookend,
   }: {
@@ -106,6 +132,11 @@
     pages?: PageEntry[] | null;
     /** The PDF the pages are drawn from (its path in the book). */
     pdf?: string | null;
+    /** The file with the PDF's text; null when it has none that can be
+     *  pointed at, and everything to do with text stays away. */
+    text?: string | null;
+    /** Explicit jump target (a highlight from the detail page): a visit,
+     *  as in BookReader. */
     initialCfi?: string | null;
     darkMode?: boolean;
     mode?: PagerMode;
@@ -117,6 +148,7 @@
     padding?: number;
     /** How a paged book turns: at once, or a sheet curled over the spine. */
     pageTurn?: PagerTurn;
+    offline?: boolean;
     /** First page shown. */
     onready?: () => void;
     onerror?: (error: Error) => void;
@@ -143,6 +175,12 @@
       autoJumped: boolean;
       localPercentage?: number;
     }) => void;
+    /** The rest as BookReader has them. */
+    onpeekchange?: (peek: { percentage: number | null } | null) => void;
+    onhighlightschange?: (highlights: HighlightOut[]) => void;
+    onbrokenhighlights?: (ids: string[]) => void;
+    onshare?: (highlight: HighlightOut) => void;
+    oncompanion?: (detail: { cfiRange: string; text: string }) => void;
     /** The last page is on screen. */
     onatend?: () => void;
     /** A forward turn past the last page. */
@@ -181,6 +219,11 @@
   // then: a pair is named by its first page, which may be the one before
   // (as BookReader's savedPlace).
   let atSavedPlace = false;
+  // Peek: a jump to a highlight is a visit, not a move (see BookReader).
+  // Where the reader was, and whether saves are held until they return or
+  // turn a page here.
+  let peekReturn: { page: number; percentage: number } | null = null;
+  let peekSaveHold = false;
   // Position bridged from an e-reader (kosync), newer than the stored CFI.
   let kosyncMarker: {
     percentage: number;
@@ -282,21 +325,24 @@
     onchapter?.({ href: page.href, label: labelFor(pageIndex, current) });
   }
 
-  /** Land on a page: a user move counts as reading, a restore does not. */
-  function goToPage(index: number, reason: "user" | "restore") {
+  /** Land on a page: a user move counts as reading, a restore or a visit
+   *  does not. */
+  function goToPage(index: number, reason: "user" | "restore" | "visit") {
     if (!total) return;
     const clamped = Math.min(total - 1, Math.max(0, index));
     // A pair opens on its first page in reading order so the spread it
     // belongs to is stable across resizes.
     const spread = spreads[spreadIndexOf(spreads, clamped)];
     const wasAtEnd = atEnd;
-    atSavedPlace = false;
+    if (reason !== "visit") atSavedPlace = false;
     pageIndex = spread?.[0]?.index ?? clamped;
     resetZoom();
+    words?.dismiss();
     emitPosition();
     if (continuous) scrollToPage(pageIndex);
     if (reason === "user") {
       userNavigated = true;
+      peekSaveHold = false;
       onactivity?.();
       debouncedSave();
     }
@@ -365,6 +411,64 @@
 
   export function displayChapter(target: NavInput | string) {
     goTo(target);
+  }
+
+  function startPeek(page: number, percentage: number) {
+    peekReturn = { page, percentage };
+    peekSaveHold = true;
+    onpeekchange?.({ percentage });
+  }
+
+  export function returnFromPeek() {
+    const peek = peekReturn;
+    if (!peek) return;
+    peekReturn = null;
+    peekSaveHold = false;
+    onpeekchange?.(null);
+    // (Back to the saved position: as at opening, no move.)
+    const saved = atSavedPlace;
+    goToPage(peek.page, "restore");
+    atSavedPlace = saved;
+    if (!saved) debouncedSave();
+  }
+
+  /** Jump to a highlight as a visit: the pre-jump position stays the
+   *  saved progress (and the pill's return target) until the reader turns
+   *  a page. */
+  export async function displayHighlight(hl: HighlightOut) {
+    const index = pageForTarget(
+      words?.highlights.sectionOfBroken(hl) ?? hl.cfi_range,
+    );
+    if (index == null) return;
+    if (!peekSaveHold) startPeek(pageIndex, percentage);
+    userNavigated = true;
+    goToPage(index, "visit");
+    await reveal(hl.cfi_range);
+  }
+
+  export async function removeHighlight(hl: HighlightOut) {
+    await words?.highlights.remove(hl);
+  }
+
+  /** Search the book, reporting the results found so far as they come. */
+  export async function searchBook(
+    query: string,
+    onResults: (results: SearchResult[]) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const label = (page: number) => {
+      const chapter = tocLabelForSection(tocEntries, page);
+      const number = m.reader_search_page({ page: page + 1 });
+      return chapter ? `${chapter} · ${number}` : number;
+    };
+    await words?.search(query, label, onResults, signal);
+  }
+
+  /** Jump to a hit and flash the matched text so the eye finds it. */
+  export async function displaySearchResult(cfi: string) {
+    if (!goTo(cfi)) return;
+    words?.flash(cfi);
+    await reveal(cfi);
   }
 
   export async function displayPercentage(pct: number): Promise<boolean> {
@@ -447,6 +551,417 @@
   export function getCurrentCfi(): string {
     return pageAt(pageIndex)?.cfi ?? "";
   }
+
+  // ------------------------------------------------------------------ text
+
+  // (Given with the book, and for good.)
+  const words = untrack(() =>
+    text
+      ? new PdfText({
+          bookId,
+          sync,
+          book,
+          loader,
+          href: text,
+          onchange: (list) => onhighlightschange?.(list),
+          onbroken: (ids) => onbrokenhighlights?.(ids),
+        })
+      : null,
+  );
+
+  /** Where a page's picture is on the screen: its top left in client
+   *  coordinates, and how large a point of the page is. */
+  function placeOf(page: PageEntry): (Point & { scale: number }) | null {
+    const box = container
+      ?.querySelector(`[data-page="${page.index}"]`)
+      ?.getBoundingClientRect();
+    if (!box || !page.width || !page.height) return null;
+    const scale = Math.min(box.width / page.width, box.height / page.height);
+    const room = box.width - page.width * scale;
+    const side = sideOf(page);
+    return {
+      x: box.left + (side === "left" ? 0 : side === "right" ? room : room / 2),
+      y: box.top + (box.height - page.height * scale) / 2,
+      scale,
+    };
+  }
+
+  /** Which side of its half (or of the screen) a page lies against. */
+  function sideOf(page: PageEntry): Side {
+    if (continuous || shown.length < 2) return "center";
+    return shown[0]?.index === page.index ? "right" : "left";
+  }
+
+  /** A point of the screen on the page `index`, in the page's own points;
+   *  `slack`: as far as a pointer may be off what it points at. */
+  function pointOn(index: number, e: { clientX: number; clientY: number }) {
+    const place = placeOf(pages[index]);
+    return (
+      place && {
+        x: (e.clientX - place.x) / place.scale,
+        y: (e.clientY - place.y) / place.scale,
+        scale: place.scale,
+      }
+    );
+  }
+
+  const SLACK = { mouse: 2, touch: 10 };
+
+  /** The page under a point of the screen, and the point on it. */
+  function pageUnder(e: PointerEvent) {
+    const candidates = continuous ? [...near].map((i) => pages[i]) : current;
+    for (const page of candidates) {
+      const point = pointOn(page.index, e);
+      if (
+        point &&
+        point.x >= 0 &&
+        point.y >= 0 &&
+        point.x <= page.width! &&
+        point.y <= page.height!
+      )
+        return {
+          index: page.index,
+          point,
+          slack:
+            (e.pointerType === "mouse" ? SLACK.mouse : SLACK.touch) /
+            point.scale,
+        };
+    }
+    return null;
+  }
+
+  // The text of the pages at hand: the ones on screen, to be pointed at,
+  // and those a turn away, for what is marked on them.
+  $effect(() => {
+    if (!words || !started || flow !== "paged") return;
+    const at = spreadIndex;
+    const wanted = [at, at + 1, at - 1].flatMap((i) => spreads[i] ?? []);
+    untrack(() => {
+      for (const { index } of wanted) void words.page(index);
+    });
+  });
+  // On a strip, those it rests at.
+  const TEXT_REST_MS = 150;
+  let textTimer: ReturnType<typeof setTimeout> | undefined;
+  function readNear() {
+    if (!words) return;
+    clearTimeout(textTimer);
+    textTimer = setTimeout(() => {
+      for (const index of near) void words.page(index);
+    }, TEXT_REST_MS);
+  }
+
+  /** On a strip, bring a passage of the page just gone to on screen. */
+  async function reveal(cfi: string) {
+    if (!continuous || !words) return;
+    const index = pageForCfi(cfi);
+    const top = scrollOffset();
+    const box = await words.boxOf(cfi);
+    // (Gone elsewhere since.)
+    if (index == null || !box || !scroller || scrollOffset() !== top) return;
+    const place = placeOf(pages[index]);
+    if (!place) return;
+    const view = scroller.getBoundingClientRect();
+    const [start, size, span] = horizontal
+      ? [
+          place.x + box.x * place.scale - view.left,
+          box.width * place.scale,
+          view.width,
+        ]
+      : [
+          place.y + box.y * place.scale - view.top,
+          box.height * place.scale,
+          view.height,
+        ];
+    const edge = span / 10;
+    if (start >= edge && start + size <= span - edge) return;
+    // Its middle to the middle; of a long one, its beginning to the top.
+    const by = Math.min(start + size / 2 - span / 2, start - edge);
+    quietScrollUntil = performance.now() + 600;
+    scroller.scrollBy(horizontal ? { left: by } : { top: by });
+    restedAt = scrollOffset();
+  }
+
+  // The menu stands by its passage wherever that goes: enlarged, moved,
+  // scrolled.
+  const menu = $derived(words?.selected?.passage ? words.selected : null);
+  let menuEl = $state<HTMLDivElement | null>(null);
+  let menuAt = $state({ x: 0, y: 0 });
+  let scrolls = $state(0);
+  $effect(() => {
+    if (!menu) return;
+    void [scale, tx, ty, scrolls, mode, padding, shift, rtl];
+    const place = placeOf(pages[menu.page]);
+    const origin = container?.getBoundingClientRect();
+    const box = around(menu.pieces);
+    if (!place || !origin || !box) return;
+    const left = place.x + box.x * place.scale - origin.left;
+    const top = place.y + box.y * place.scale - origin.top;
+    const right = left + box.width * place.scale;
+    const bottom = top + box.height * place.scale;
+    if (
+      right <= 0 ||
+      bottom <= 0 ||
+      left >= containerWidth ||
+      top >= containerHeight
+    ) {
+      words?.dismiss();
+      return;
+    }
+    // (Of what shows of it.)
+    menuAt = placeMenu(
+      {
+        x: (Math.max(0, left) + Math.min(containerWidth, right)) / 2,
+        y: Math.max(0, top) - 8,
+      },
+      menuEl,
+      containerWidth,
+      !!menu.existing,
+    );
+  });
+
+  async function handleHighlight(raw?: string) {
+    const passage = menu?.passage;
+    words?.dismiss();
+    return (passage && words?.highlights.create(passage, raw)) || null;
+  }
+
+  function handleRestyle(raw: string) {
+    const target = menu?.existing ?? null;
+    words?.dismiss();
+    void words?.highlights.restyle(target, raw);
+  }
+
+  async function handleNote() {
+    if (!words) return;
+    const target = menu?.existing;
+    if (target) words.dismiss();
+    // New selection: create the highlight first, then attach the note.
+    const noted = target ?? (await handleHighlight());
+    if (noted) words.highlights.noted = noted;
+  }
+
+  function handleRemoveHighlight() {
+    const target = menu?.existing ?? null;
+    words?.dismiss();
+    void words?.highlights.removeAndSay(target);
+  }
+
+  function handleCopy() {
+    const text = menu?.passage?.text ?? "";
+    words?.dismiss();
+    void copyPassage(text);
+  }
+
+  function handleShare() {
+    const target = menu?.existing;
+    words?.dismiss();
+    if (target) onshare?.(target);
+  }
+
+  function handleCompanion() {
+    const passage = menu?.passage;
+    words?.dismiss();
+    if (passage) oncompanion?.({ cfiRange: passage.cfi, text: passage.text });
+  }
+
+  /** Ctrl+C. (Safari asks beforehand whether there is anything to copy.) */
+  function handleCopyKey(e: Event) {
+    const passage = menu?.passage;
+    if (!passage || !getSelection()?.isCollapsed) return;
+    e.preventDefault();
+    if (e.type !== "copy") return;
+    (e as ClipboardEvent).clipboardData?.setData("text/plain", passage.text);
+    words?.dismiss();
+    toastStore.success(m.highlight_copied());
+  }
+
+  /** The marks of a page, on the element that has its picture's box. */
+  function pageMarks(
+    host: HTMLElement,
+    wanted: {
+      page: PageEntry;
+      marks: PageMark[];
+      sheets: readonly MarkSheet[];
+    },
+  ) {
+    const update = ({ page, marks, sheets }: typeof wanted) =>
+      host.replaceChildren(
+        ...sheets
+          .map((sheet) => drawMarks(marks, sheet, page, sideOf(page)))
+          .filter((svg) => svg !== null),
+      );
+    update(wanted);
+    return { update };
+  }
+
+  /** What is marked on a page whose picture is there. */
+  function marksOn(page: PageEntry | null): PageMark[] {
+    return words && page && urls[page.index] ? words.marksOn(page.index) : [];
+  }
+  const shownMarks = $derived(continuous ? [] : shown.map(marksOn));
+
+  // ------------------------------------------------- selecting by hand
+
+  // A finger that rests on a word selects it, and drawn on it selects
+  // further; a mouse selects from where it is pressed on the text.
+  const LONG_PRESS_MS = 300;
+  const MOUSE_THRESHOLD = 3;
+  let press: {
+    pointer: number;
+    index: number;
+    x: number;
+    y: number;
+    slack: number;
+    timer: ReturnType<typeof setTimeout> | undefined;
+    /** It draws a selection, and nothing else a drag could do. */
+    selecting: boolean;
+    /** The finger has left the word it rested on. */
+    drawn: boolean;
+  } | null = null;
+  // The release opened a menu: the click a browser makes of it, which may
+  // land on that menu, is not wanted.
+  let swallowClick = false;
+  /** What the mouse is over. */
+  let over = $state<"text" | "pointer" | null>(null);
+
+  function beginPress(e: PointerEvent) {
+    swallowClick = false;
+    dropPress();
+    if (!words || curlBusy || !e.isPrimary) return;
+    const under = pageUnder(e);
+    if (!under) return;
+    const { index, point, slack } = under;
+    const mouse = e.pointerType === "mouse";
+    if (mouse && !words.isText(index, point, slack)) return;
+    const started = (press = {
+      pointer: e.pointerId,
+      index,
+      x: e.clientX,
+      y: e.clientY,
+      slack,
+      timer: undefined,
+      selecting: false,
+      drawn: false,
+    } as NonNullable<typeof press>);
+    if (mouse) return;
+    started.timer = setTimeout(() => {
+      if (press !== started) return;
+      if (!curlBusy && words.selectWord(index, point, slack))
+        started.selecting = true;
+      else press = null;
+    }, LONG_PRESS_MS);
+  }
+
+  /** Whether the pointer is drawing a selection. */
+  function movePress(e: PointerEvent): boolean {
+    if (!words || press?.pointer !== e.pointerId) return false;
+    const far = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+    if (!press.selecting) {
+      if (e.pointerType !== "mouse") {
+        if (far > MOVE_THRESHOLD) dropPress();
+        return false;
+      }
+      if (far < MOUSE_THRESHOLD) return false;
+      const from = pointOn(press.index, { clientX: press.x, clientY: press.y });
+      if (!from) return false;
+      words.selectFrom(press.index, from);
+      press.selecting = true;
+    }
+    if (e.pointerType === "mouse" || far > MOVE_THRESHOLD) press.drawn = true;
+    const to = press.drawn && pointOn(press.index, e);
+    if (to) words.extendTo(press.index, to);
+    return true;
+  }
+
+  /** The pointer is up, or was taken away. Whether it drew a selection. */
+  function endPress(): boolean {
+    const selecting = !!press?.selecting;
+    dropPress();
+    if (selecting) {
+      words?.finish();
+      swallowClick = true;
+    }
+    return selecting;
+  }
+
+  function dropPress() {
+    clearTimeout(press?.timer);
+    press = null;
+  }
+
+  function isSecondTap(e: PointerEvent): boolean {
+    return (
+      !!lastTap &&
+      performance.now() - lastTap.at < DOUBLE_TAP_MS &&
+      Math.hypot(lastTap.x - e.clientX, lastTap.y - e.clientY) < 30
+    );
+  }
+
+  /** What a tap means to the text comes before anything else it could
+   *  mean: it closes an open menu, opens the one of the highlight it is
+   *  on, and the second of two clicks selects the word. */
+  function tapText(e: PointerEvent): boolean {
+    if (!words) return false;
+    if (menu) {
+      words.dismiss();
+      lastTap = null;
+      return true;
+    }
+    const under = curlBusy ? null : pageUnder(e);
+    if (!under) return false;
+    const { index, point, slack } = under;
+    // (A tap beside a highlight is not on it, but by a finger's breadth.)
+    if (words.openHighlight(index, point, slack / 2)) {
+      swallowClick = true;
+      lastTap = null;
+      return true;
+    }
+    if (
+      e.pointerType === "mouse" &&
+      isSecondTap(e) &&
+      words.selectWord(index, point, slack)
+    ) {
+      words.finish();
+      lastTap = null;
+      return true;
+    }
+    return false;
+  }
+
+  function hover(e: PointerEvent) {
+    if (!words || e.pointerType !== "mouse" || e.buttons) return;
+    const under = curlBusy ? null : pageUnder(e);
+    over =
+      under && words.isHighlight(under.index, under.point)
+        ? "pointer"
+        : under && words.isText(under.index, under.point, under.slack)
+          ? "text"
+          : null;
+  }
+
+  // Heard before the browser acts on them: a strip does not scroll under
+  // a finger that draws a selection (iOS decides that by the touch
+  // events), and no click follows one that opened a menu.
+  $effect(() => {
+    const el = container;
+    if (!el || !words) return;
+    const hold = (e: TouchEvent) => {
+      if (press?.selecting && e.cancelable) e.preventDefault();
+    };
+    const end = (e: TouchEvent) => {
+      if (swallowClick && e.cancelable) e.preventDefault();
+      swallowClick = false;
+    };
+    el.addEventListener("touchmove", hold, { passive: false });
+    el.addEventListener("touchend", end, { passive: false });
+    window.addEventListener("beforecopy", handleCopyKey);
+    return () => {
+      window.removeEventListener("beforecopy", handleCopyKey);
+      el.removeEventListener("touchmove", hold);
+      el.removeEventListener("touchend", end);
+    };
+  });
 
   // ---------------------------------------------------------------- images
 
@@ -540,6 +1055,7 @@
           if (page && !pdf) void loadImage(page);
         }
         if (pdf) drawNear();
+        readNear();
       },
       { root, rootMargin: horizontal ? "0px 150%" : "150% 0px" },
     );
@@ -661,7 +1177,15 @@
     quietScrollUntil = performance.now() + 600;
     if (horizontal) el.scrollIntoView({ inline: "start", block: "nearest" });
     else root.scrollTop = el.offsetTop;
+    restedAt = scrollOffset();
   }
+
+  /** How far the strip has been scrolled, and how far it was after the
+   *  last jump. */
+  function scrollOffset(): number {
+    return (horizontal ? scroller?.scrollLeft : scroller?.scrollTop) ?? 0;
+  }
+  let restedAt = 0;
 
   /** The page under the middle of the viewport becomes the position. A
    *  programmatic scroll (restore, flow switch) is quiet for a moment; a
@@ -670,6 +1194,7 @@
     if (scrollFrame != null) return;
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = null;
+      scrolls++;
       readScrollPosition();
     });
   }
@@ -686,6 +1211,9 @@
         }, wait + 20);
       return;
     }
+    // On a visit, the page gone to is the position until the reader scrolls
+    // on, whichever is under the middle.
+    if (peekSaveHold && Math.abs(scrollOffset() - restedAt) < 2) return;
     // At either end of the strip the edge page is the position (its
     // middle may never reach the viewport's); elsewhere the page under
     // the middle of the viewport, on the strip's axis.
@@ -722,6 +1250,7 @@
     const wasAtEnd = atEnd;
     pageIndex = found;
     atSavedPlace = false;
+    peekSaveHold = false;
     userNavigated = true;
     emitPosition();
     onactivity?.();
@@ -909,25 +1438,40 @@
     });
     const img = leaf && pictureOf(leaf.page);
     if (!img) return face;
+    let side: Side = "center";
+    let frame: { left: string; width: string };
     if (leaf.part === "whole") {
       // No margin at the gutter: the page lies against it.
       const gutter =
         place === "left" ? "right" : place === "right" ? "left" : null;
-      face.style.padding = `${padding}px ${gutter === "right" ? 0 : padding}px ${padding}px ${gutter === "left" ? 0 : padding}px`;
-      img.className = "block h-full w-full object-contain";
-      img.style.objectPosition = gutter ?? "center";
+      side = gutter ?? "center";
+      frame = {
+        left: `${gutter === "left" ? 0 : padding}px`,
+        width: `calc(100% - ${gutter ? padding : 2 * padding}px)`,
+      };
     } else {
       // Its half of the picture laid across the whole screen.
-      Object.assign(img.style, {
-        position: "absolute",
-        top: `${padding}px`,
+      frame = {
         left: `${leaf.part === "left" ? padding : padding - containerWidth / 2}px`,
         width: `${Math.max(1, containerWidth - 2 * padding)}px`,
-        height: `${Math.max(1, containerHeight - 2 * padding)}px`,
-        objectFit: "contain",
-      });
+      };
     }
-    face.append(img);
+    Object.assign(img.style, { objectFit: "contain", objectPosition: side });
+    // What is marked on the page turns with it.
+    const marks = marksOn(leaf.page);
+    const sheets = (["tint", "ink"] as const).map((sheet) =>
+      drawMarks(marks, sheet, leaf.page, side),
+    );
+    for (const el of [img, ...sheets]) {
+      if (!el) continue;
+      Object.assign(el.style, {
+        ...frame,
+        position: "absolute",
+        top: `${padding}px`,
+        height: `${Math.max(1, containerHeight - 2 * padding)}px`,
+      });
+      face.append(el);
+    }
     return face;
   }
 
@@ -970,7 +1514,12 @@
     if (!earlier || !later || !container) return null;
     const e = leaves(earlier);
     const l = leaves(later);
-    await Promise.all([...earlier, ...later].map((p) => loadImage(p)));
+    const both = [...earlier, ...later];
+    await Promise.all(both.map((p) => loadImage(p)));
+    await Promise.race([
+      Promise.all(both.map((p) => words?.marksReady(p.index))),
+      new Promise((r) => setTimeout(r, 300)),
+    ]);
     const paper = getComputedStyle(container).backgroundColor;
     // The sheet's spine is on its right in a manga: the left page turns
     // over the gutter, a page alone over its right edge.
@@ -1201,7 +1750,9 @@
   function handlePointerDown(e: PointerEvent) {
     if (e.button !== 0 && e.pointerType === "mouse") return;
     // A sheet under a finger keeps it: a second one does not pinch.
-    if (curlDrag) return;
+    if (curlDrag || press?.selecting) return;
+    if (pointers.size) dropPress();
+    else beginPress(e);
     pointers.set(e.pointerId, { x: e.screenX, y: e.screenY });
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     if (pointers.size === 1) {
@@ -1226,7 +1777,9 @@
   }
 
   function handlePointerMove(e: PointerEvent) {
+    hover(e);
     if (!pointers.has(e.pointerId) || !gesture) return;
+    if (movePress(e)) return;
     pointers.set(e.pointerId, { x: e.screenX, y: e.screenY });
     if (pointers.size >= 2) {
       const [a, b] = [...pointers.values()];
@@ -1276,6 +1829,10 @@
   function handlePointerUp(e: PointerEvent) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
+    if (endPress()) {
+      gesture = null;
+      return;
+    }
     if (curlDrag) {
       gesture = null;
       releaseCurlDrag();
@@ -1310,14 +1867,11 @@
       return;
     }
     if (g.moved) return;
+    if (tapText(e)) return;
     // A tap. Two in quick succession toggle the zoom.
     const now = performance.now();
     const [px, py] = centreRelative(e.clientX, e.clientY);
-    if (
-      lastTap &&
-      now - lastTap.at < DOUBLE_TAP_MS &&
-      Math.hypot(lastTap.x - e.clientX, lastTap.y - e.clientY) < 30
-    ) {
+    if (isSecondTap(e)) {
       lastTap = null;
       if (curlBusy) return;
       if (scale > 1) resetZoom();
@@ -1338,6 +1892,7 @@
   }
 
   function handlePointerCancel(e: PointerEvent) {
+    if (pointers.has(e.pointerId)) endPress();
     pointers.delete(e.pointerId);
     if (pointers.size === 0) gesture = null;
     if (curlDrag && pointers.size === 0) releaseCurlDrag();
@@ -1420,9 +1975,14 @@
   }
 
   function handleScrollPointerDown(e: PointerEvent) {
+    if (press?.selecting) return;
+    if (e.pointerType !== "mouse" || e.button === 0) beginPress(e);
     scrollTapStart = { x: e.screenX, y: e.screenY };
     if (e.pointerType !== "mouse" || e.button !== 0 || !scroller) return;
     stopFling();
+    scroller.setPointerCapture(e.pointerId);
+    // (On the text it selects.)
+    if (press) return;
     drag = {
       x: e.clientX,
       y: e.clientY,
@@ -1431,9 +1991,10 @@
       moved: false,
       samples: [],
     };
-    scroller.setPointerCapture(e.pointerId);
   }
   function handleScrollPointerMove(e: PointerEvent) {
+    hover(e);
+    if (movePress(e)) return;
     if (!drag || !scroller) return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
@@ -1454,6 +2015,7 @@
     const samples = drag?.samples ?? [];
     drag = null;
     dragging = false;
+    if (endPress()) return;
     if (moved) {
       // Velocity over the last FLING_WINDOW_MS of the drag; a hand that
       // paused before letting go has none.
@@ -1467,9 +2029,12 @@
     if (!start) return;
     if (Math.hypot(e.screenX - start.x, e.screenY - start.y) > MOVE_THRESHOLD)
       return;
+    if (tapText(e)) return;
+    lastTap = { at: performance.now(), x: e.clientX, y: e.clientY };
     ontap?.();
   }
   function handleScrollPointerCancel() {
+    endPress();
     scrollTapStart = null;
     drag = null;
     dragging = false;
@@ -1495,6 +2060,10 @@
     if (target && /^(input|textarea|select)$/i.test(target.tagName)) return;
     if (target?.isContentEditable) return;
     switch (e.key) {
+      case "Escape":
+        if (!menu) return;
+        words?.dismiss();
+        break;
       case "ArrowLeft":
         goLeft();
         break;
@@ -1555,7 +2124,8 @@
   }
 
   async function saveProgress(trackActivity = true) {
-    if (canSave() && !atSavedPlace) await sendProgress(trackActivity);
+    if (canSave() && !atSavedPlace && !peekSaveHold)
+      await sendProgress(trackActivity);
   }
 
   async function sendProgress(trackActivity: boolean) {
@@ -1576,11 +2146,11 @@
 
   export async function flushProgress(): Promise<void> {
     if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
-    if (canSave()) await sendProgress(false);
+    if (canSave() && !peekSaveHold) await sendProgress(false);
   }
 
   function handleBeforeUnload() {
-    if (!canSave() || atSavedPlace) return;
+    if (!canSave() || atSavedPlace || peekSaveHold) return;
     sync.saveProgressBeacon(bookId, buildProgressSave(false));
   }
 
@@ -1650,11 +2220,22 @@
       // the first page.
       restoring = true;
       let target: number | null = null;
-      if (initialCfi) target = pageForCfi(initialCfi);
+      const savedPage = saved?.cfi ? pageForCfi(saved.cfi) : null;
+      const visiting = initialCfi ? pageForCfi(initialCfi) : null;
       let opensAtSaved = false;
-      if (target == null && saved?.cfi) {
-        target = pageForCfi(saved.cfi);
-        opensAtSaved = target != null && !saved.unconfirmed;
+      if (visiting != null) {
+        target = visiting;
+        if (saved?.cfi) {
+          const share = saved.percentage ?? 0;
+          startPeek(
+            savedPage ?? pageFromPercent(share, list.length),
+            saved.percentage ?? pagePercent(savedPage ?? 0, list.length),
+          );
+          opensAtSaved = savedPage != null && !saved.unconfirmed;
+        }
+      } else if (savedPage != null) {
+        target = savedPage;
+        opensAtSaved = !saved!.unconfirmed;
       }
       if (target == null && saved?.percentage != null) {
         target = pageFromPercent(saved.percentage, list.length);
@@ -1678,6 +2259,7 @@
       await Promise.all(current.map((p) => loadImage(p)));
       if (destroyed) return;
       if (continuous) scrollToPage(pageIndex);
+      if (visiting != null) void reveal(initialCfi!);
       onready?.();
       progressTimer = setInterval(
         () => void saveProgress(false),
@@ -1685,6 +2267,7 @@
       );
       window.addEventListener("beforeunload", handleBeforeUnload);
       void resolveKosyncMarker();
+      void words?.start();
       // Debug handle — the only way e2e probes and a device Web Inspector
       // reach the pager (same convention as __beepubReaderNG.core).
       (window as unknown as { __beepubReaderNG?: unknown }).__beepubReaderNG = {
@@ -1760,6 +2343,7 @@
     void mode;
     if (!continuous || !started) return;
     const target = untrack(() => pageIndex);
+    untrack(() => words?.dismiss());
     quietScrollUntil = performance.now() + 600;
     void tick().then(() => scrollToPage(target));
   });
@@ -1770,6 +2354,9 @@
     if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
     if (scrollFrame != null) cancelAnimationFrame(scrollFrame);
     stopFling();
+    dropPress();
+    clearTimeout(textTimer);
+    words?.destroy();
     if (quietTimer != null) clearTimeout(quietTimer);
     window.removeEventListener("beforeunload", handleBeforeUnload);
     resizeObserver?.disconnect();
@@ -1779,21 +2366,23 @@
   });
 </script>
 
-<svelte:window onkeydown={handleKey} />
+<svelte:window onkeydown={handleKey} oncopy={handleCopyKey} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={container}
-  class="relative h-full w-full select-none overflow-hidden {darkMode
+  class="relative isolate h-full w-full select-none overflow-hidden {darkMode
     ? 'bg-ink-900'
     : 'bg-white'}"
   style="-webkit-touch-callout: none;"
   data-testid="image-pager"
   data-flow={flow}
   oncontextmenu={(e) => {
-    // A long press is not a gesture here (pinch and double tap zoom in
-    // place); the system's image menu (Save to Photos, Copy…) stays away.
-    if ((e.target as Element | null)?.closest?.("img")) e.preventDefault();
+    // The system's image menu (Save to Photos, Copy…) stays away from a
+    // long press: it selects text, or means nothing here (pinch and
+    // double tap zoom in place).
+    if (press || (e.target as Element | null)?.closest?.("img"))
+      e.preventDefault();
   }}
 >
   {#if continuous}
@@ -1808,7 +2397,7 @@
         : 'overflow-y-auto overflow-x-hidden'}"
       style="direction: {horizontal && rtl ? 'rtl' : 'ltr'}; cursor: {dragging
         ? 'grabbing'
-        : 'grab'};"
+        : (over ?? 'grab')};"
       onscroll={handleScroll}
       onpointerdown={handleScrollPointerDown}
       onpointermove={handleScrollPointerMove}
@@ -1849,6 +2438,15 @@
                   class="block h-full w-full object-contain"
                   onerror={() => handleImageError(page)}
                 />
+                {#if words}
+                  <div
+                    use:pageMarks={{
+                      page,
+                      marks: marksOn(page),
+                      sheets: ["tint", "ink"],
+                    }}
+                  ></div>
+                {/if}
               {:else if failed[page.index] || !page.image}
                 <div
                   class="flex h-full w-full items-center justify-center text-sm {darkMode
@@ -1871,9 +2469,10 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="h-full w-full touch-none"
-      style="cursor: {scale > 1
-        ? 'grab'
-        : 'default'}; -webkit-tap-highlight-color: transparent;"
+      style="cursor: {over ??
+        (scale > 1
+          ? 'grab'
+          : 'default')}; -webkit-tap-highlight-color: transparent;"
       onpointerdown={handlePointerDown}
       onpointermove={handlePointerMove}
       onpointerup={handlePointerUp}
@@ -1921,6 +2520,42 @@
         {/each}
       </div>
     </div>
+    {#if pdf}
+      <div
+        bind:this={detailHost}
+        class="pointer-events-none absolute inset-0"
+        data-testid="pager-detail"
+      ></div>
+    {/if}
+    <!-- What is marked on the pages, over the sharp layer too, and laid
+         out and moved as the pages are. -->
+    {#each ["tint", "ink"] as const as sheet (sheet)}
+      {#if shownMarks.flat().some((mark) => sheetOf(mark) === sheet)}
+        <div
+          class="pointer-events-none absolute inset-0 flex"
+          style="padding: {padding}px; transform: translate({tx}px, {ty}px) scale({scale}); mix-blend-mode: {sheet ===
+          'tint'
+            ? 'multiply'
+            : 'normal'};"
+        >
+          {#each shown as page, i (page?.index ?? `bare-${i}`)}
+            <div
+              class="relative h-full {shown.length > 1 ? 'w-1/2' : 'w-full'}"
+            >
+              {#if page}
+                <div
+                  use:pageMarks={{
+                    page,
+                    marks: shownMarks[i],
+                    sheets: [sheet],
+                  }}
+                ></div>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {/each}
     <!-- The curl turn's layer: the pages under the sheet and the sheet
          itself, drawn by PageCurl; hidden between turns. -->
     <div
@@ -1929,13 +2564,36 @@
       data-testid="pager-curl"
       hidden
     ></div>
-    {#if pdf}
-      <div
-        bind:this={detailHost}
-        class="pointer-events-none absolute inset-0"
-        data-testid="pager-detail"
-      ></div>
-    {/if}
+  {/if}
+  {#if menu && words}
+    <div
+      bind:this={menuEl}
+      data-testid="highlight-menu"
+      class="absolute z-20 transform -translate-x-1/2 -translate-y-full"
+      style="left: {menuAt.x}px; top: {menuAt.y}px;"
+    >
+      <HighlightMenu
+        hasExisting={!!menu.existing}
+        activeRaw={menu.existing?.color ?? words.highlights.lastRaw}
+        {offline}
+        onhighlight={handleHighlight}
+        onrestyle={handleRestyle}
+        onnote={handleNote}
+        onremove={handleRemoveHighlight}
+        oncopy={handleCopy}
+        onshare={handleShare}
+        oncompanion={oncompanion ? handleCompanion : undefined}
+      />
+    </div>
+  {/if}
+  {#if words?.highlights.noted}
+    <HighlightNoteEditor
+      note={words.highlights.noted.note ?? ""}
+      text={words.highlights.noted.text}
+      {darkMode}
+      onsave={(note) => words.highlights.saveNote(note)}
+      onclose={() => (words.highlights.noted = null)}
+    />
   {/if}
 </div>
 

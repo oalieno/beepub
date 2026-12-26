@@ -442,6 +442,7 @@
   "reader_search_placeholder": "搜索...",
   "reader_search_searching": "搜索中...（已找到 {count} 条）",
   "reader_search_no_results": "找不到结果。",
+  "reader_search_page": "第 {page} 页",
   "reader_search_results": "{count} 条结果",
   "reader_search_empty_prompt": "输入文字以在书中搜索。",
   "admin_page_title": "管理 - BeePub",

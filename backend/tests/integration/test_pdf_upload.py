@@ -1,10 +1,12 @@
 """PDF upload: the PDF is the book's file, and what is in it is read from
 the EPUB made of its pages."""
 
+import asyncio
 import base64
 import hashlib
 import io
 import os
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -69,7 +71,7 @@ async def test_the_reader_reads_its_pages_and_parts_of_the_file(admin_client, bo
     content = f"/api/books/{book['id']}/content/OEBPS"
     pages = await admin_client.get(f"{content}/pages.json")
     assert pages.json() == {"pages": [[420, 595], [595, 420], [420, 595]]}
-    nav = await admin_client.get(f"{content}/nav.xhtml")
+    nav = await admin_client.get(f"{content}/toc.xhtml")
     assert "Winter" in nav.text
 
     # (Not the file itself, but a copy laid out for this.)
@@ -88,6 +90,73 @@ async def test_the_reader_reads_its_pages_and_parts_of_the_file(admin_client, bo
 
     listed = await admin_client.get(f"/api/books/{book['id']}/pages")
     assert [p["width"] for p in listed.json()["pages"]] == [420, 595, 420]
+
+
+async def test_what_is_in_it_is_asked_for_each_time(admin_client, book):
+    """The package may name other files after an update; the pages it names
+    are kept for a day."""
+    content = f"/api/books/{book['id']}/content/OEBPS"
+    package = await admin_client.get(f"{content}/content.opf")
+    assert package.headers["cache-control"] == "private, no-cache"
+    again = await admin_client.get(
+        f"{content}/content.opf", headers={"If-None-Match": package.headers["etag"]}
+    )
+    assert again.status_code == 304
+    assert again.headers["cache-control"] == "private, no-cache"
+    page = await admin_client.get(f"{content}/page-0001.xhtml")
+    assert "max-age=86400" in page.headers["cache-control"]
+    text = await admin_client.get(f"{content}/text.json")
+    assert text.json()["pages"][1] == ["Nobody came that winter."]
+
+
+async def test_the_pages_of_an_earlier_version_are_made_again(admin_client, book):
+    pages = Path(settings.books_dir) / f"{book['id']}.pages.epub"
+    with zipfile.ZipFile(pages, "w") as epub:
+        epub.writestr("OEBPS/p0001.xhtml", "<p>The keeper</p>")
+    os.utime(pages, (0, 0))
+    content = f"/api/books/{book['id']}/content/OEBPS"
+    # The old one goes on being read while the new one is made.
+    assert (await admin_client.get(f"{content}/p0001.xhtml")).status_code == 200
+    # (A copy for a device waits for it.)
+    copy = await admin_client.get(f"/api/books/{book['id']}/offline")
+    with zipfile.ZipFile(io.BytesIO(copy.content)) as epub:
+        assert "OEBPS/text.json" in epub.namelist()
+    answers = await asyncio.gather(
+        *[
+            admin_client.get(f"{content}/{name}")
+            for name in ("content.opf", "pages.json", "text.json", "page-0002.xhtml")
+        ]
+    )
+    assert [answer.status_code for answer in answers] == [200] * 4
+    assert len([p for p in stored_files() if book["id"] in p.name]) == 4
+
+
+@pytest.mark.parametrize("extracted", [True, False])
+async def test_the_companion_is_told_the_pages_up_to_here(
+    admin_client, book, extracted
+):
+    from app.database import AsyncSessionLocal
+    from app.models.book import Book
+    from app.services.companion import build_system_prompt
+    from app.tasks.text_extract import _run_extract_book_text
+
+    if extracted:
+        await _run_extract_book_text(book["id"])
+
+    async def told(cfi: str | None) -> str:
+        async with AsyncSessionLocal() as db:
+            row = await db.get_one(Book, uuid.UUID(book["id"]))
+            prompt = await build_system_prompt(db, row, uuid.uuid4(), cfi)
+        return prompt.split("BOOK CONTEXT:\n")[1]
+
+    second = await told("epubcfi(/6/4!/4/2/1:0)")
+    assert second.index("[Page 1]") < second.index("lighthouse")
+    assert second.index("lighthouse") < second.index("[Page 2]")
+    assert "Nobody came that winter." in second
+    assert "spring" not in second
+    assert "spring" in await told("epubcfi(/6/6!/4)")
+    # A place that is not known gives nothing away.
+    assert "[Page" not in await told(None)
 
 
 async def test_a_pdf_that_cannot_be_laid_out_is_read_as_it_is(
@@ -132,7 +201,7 @@ async def test_the_copy_for_a_device_has_the_pdf_inside(admin_client, book):
         assert epub.read("OEBPS/book.pdf") == PDF
         assert epub.getinfo("OEBPS/book.pdf").compress_type == zipfile.ZIP_STORED
         assert epub.namelist()[0] == "mimetype"
-        assert "OEBPS/p0003.xhtml" in epub.namelist()
+        assert "OEBPS/page-0003.xhtml" in epub.namelist()
     # The file beside the book is as it was, and nothing is left over.
     pages = os.path.join(settings.books_dir, f"{book['id']}.pages.epub")
     with zipfile.ZipFile(pages) as epub:

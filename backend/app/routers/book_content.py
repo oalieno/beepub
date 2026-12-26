@@ -126,8 +126,10 @@ async def get_book_offline(
     epub = "application/epub+zip"
     if book.format != "pdf":
         return FileResponse(book.file_path, media_type=epub)
+    # (The device keeps it: it had better have all there is.)
+    pages = await _contents(book, current=True)
     copy = await asyncio.to_thread(
-        device_copy, book.file_path, await _contents(book), settings.books_dir
+        device_copy, book.file_path, pages, settings.books_dir
     )
     size = copy.seek(0, os.SEEK_END)
     copy.seek(0)
@@ -142,11 +144,11 @@ async def get_book_offline(
     )
 
 
-async def _contents(book: Book) -> str:
+async def _contents(book: Book, *, current: bool = False) -> str:
     """``contents_epub``, for a request: a PDF that no longer opens is an
     answer and not a server error."""
     try:
-        return await contents_epub(book)
+        return await contents_epub(book, current=current)
     except PdfError as exc:
         raise exc.problem(status_code=422) from exc
 
@@ -341,6 +343,11 @@ async def get_book_content(
     # a restart would make every reader fetch its chapters again.)
     etag = f'"{epub_mtime:x}-{zlib.crc32(path.encode()):x}"'
     headers["ETag"] = etag
+    # The package of a PDF's pages says what else there is to fetch. It is
+    # ours, and with a new version of BeePub may name other files: asked
+    # for each time, for a 304 as long as it is the same.
+    if book.format == "pdf" and path.endswith(".opf"):
+        headers["Cache-Control"] = "private, no-cache"
 
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)

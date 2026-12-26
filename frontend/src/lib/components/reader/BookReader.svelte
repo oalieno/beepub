@@ -29,9 +29,8 @@
   } from "#lib/reader/core.ts";
   import { AnnotationLayer, type Annotation } from "#lib/reader/annotations.ts";
   import type { BookLoader } from "#lib/reader/loaders/index.ts";
-  import { verifyAnchors } from "#lib/reader/anchor.ts";
+  import { quoteContext } from "#lib/reader/anchor.ts";
   import { isSectionLoadError } from "#lib/reader/load-error.ts";
-  import { unwrapBoundaries, wholeText } from "#lib/reader/tcy.ts";
   import {
     activeTocEntry,
     flattenToc,
@@ -57,25 +56,20 @@
   } from "#lib/reading/sync.ts";
   import { booksApi } from "#lib/api/books.ts";
   import type { HighlightOut, IllustrationOut } from "#lib/types.ts";
-  import { toastStore } from "#lib/stores/toast.ts";
-  import * as m from "#lib/paraglide/messages.js";
   import type { SearchResult } from "./search";
   import Spinner from "#lib/components/Spinner.svelte";
   import FootnotePopup from "./FootnotePopup.svelte";
   import HighlightMenu from "./HighlightMenu.svelte";
+  import { placeMenu } from "./highlight-menu-position";
   import HighlightNoteEditor from "./HighlightNoteEditor.svelte";
   import ImageViewer from "./ImageViewer.svelte";
-  import { sectionIndexFromCfi } from "./highlight-anchor";
+  import { copyPassage, Highlights } from "./highlights.svelte.ts";
   import {
     parseKosyncXpointer,
     resolveXpointerRange,
     xpointerFromRange,
   } from "./kosync-xpointer";
-  import {
-    HIGHLIGHT_COLORS,
-    HIGHLIGHT_LINE_COLORS,
-    parseHighlightColor,
-  } from "./highlight-style";
+  import { HIGHLIGHT_COLORS } from "./highlight-style";
   import { blockScripts, setupIOSTouchSelection } from "./ios-touch-selection";
   import {
     DEFAULT_READER_FONT,
@@ -88,7 +82,7 @@
   } from "#lib/reader/fonts.ts";
   import { LATIN_MARK, markLatinText } from "#lib/reader/latin.ts";
   import { isIOSDevice, setupSwipeNavigation } from "./touch-navigation";
-  import { snapRangeToWordBounds } from "./word-snap";
+  import { snapRangeToWordBounds } from "#lib/reader/word-snap.ts";
 
   let {
     bookId,
@@ -1493,204 +1487,55 @@ ${darkOverrides}
 
   // ---------------------------------------------------------- highlights
 
-  let highlights: HighlightOut[] = $state([]);
-  // Anchors that neither resolve nor heal — a jump goes to the section.
-  let brokenHighlightIds = new Set<string>();
-  let noteEditorHighlight: HighlightOut | null = $state(null);
   let layer: AnnotationLayer | null = null;
-  let healAbort: AbortController | null = null;
+  const highlights = untrack(
+    () =>
+      new Highlights({
+        bookId,
+        sync,
+        marks: () => layer,
+        onchange: (list) => onhighlightschange?.(list),
+        onbroken: (ids) => onbrokenhighlights?.(ids),
+      }),
+  );
 
-  // Last-used color+style (raw encoded, e.g. "blue:underline") — the plain
-  // highlighter button repeats it, the picker row overrides it. Same key
-  // as the current reader: one preference for both.
-  const HIGHLIGHT_STYLE_KEY = "reader-highlight-style";
-  let lastHighlightRaw = $state("yellow");
-
-  function rememberHighlightRaw(raw: string) {
-    lastHighlightRaw = raw;
-    try {
-      localStorage.setItem(HIGHLIGHT_STYLE_KEY, raw);
-    } catch {
-      // private mode etc. — losing the preference is fine
-    }
-  }
-
-  // The stored color string may carry a style suffix ("yellow:underline",
-  // see highlight-style.ts); resolve it to what the overlayer paints.
-  function annotationOf(h: HighlightOut): Annotation {
-    const { color, style } = parseHighlightColor(h.color);
-    const palette =
-      style === "highlight" ? HIGHLIGHT_COLORS : HIGHLIGHT_LINE_COLORS;
-    return {
-      key: h.id,
-      cfi: h.cfi_range,
-      style: { kind: style, color: palette[color] ?? palette.yellow },
-    };
-  }
-
-  function sectionIndexOf(
-    h: Pick<HighlightOut, "cfi_range" | "section_index">,
-  ) {
-    return h.section_index ?? sectionIndexFromCfi(h.cfi_range);
-  }
-
-  function applyHighlights(list: HighlightOut[]) {
-    highlights = list;
-    layer?.replaceAll(list.map(annotationOf));
-    onhighlightschange?.(list);
-  }
-
-  /**
-   * Verify every highlight's anchor against the book and heal the ones the
-   * file rewrite moved: redraw, persist the new anchor, and report the
-   * rest as broken so the list can say so.
-   */
   async function healHighlights() {
     const c = core;
-    const book = c?.book;
-    if (!c || !book || highlights.length === 0) return;
-    healAbort?.abort();
-    const controller = new AbortController();
-    healAbort = controller;
+    if (!c?.book) return;
     const liveDocs = new Map<number, Document>();
     for (const { index, doc } of c.getContents()) liveDocs.set(index, doc);
-    try {
-      const report = await verifyAnchors(
-        book,
-        highlights.map((h) => ({
-          id: h.id,
-          cfi: h.cfi_range,
-          text: h.text,
-          prefix: h.prefix,
-          suffix: h.suffix,
-          sectionIndex: h.section_index,
-        })),
-        { liveDocs, signal: controller.signal },
-      );
-      if (controller.signal.aborted || destroyed) return;
-      for (const heal of report.healed) {
-        const h = highlights.find((x) => x.id === heal.id);
-        if (!h) continue;
-        h.cfi_range = heal.cfi;
-        h.section_index = heal.sectionIndex;
-        layer?.set(annotationOf(h));
-        // Silent by design: the writeback can 404 when the highlight was
-        // deleted elsewhere meanwhile; the healed anchor still draws.
-        sync
-          .updateHighlight(bookId, heal.id, {
-            cfi_range: heal.cfi,
-            section_index: heal.sectionIndex,
-          })
-          .catch(() => {});
-      }
-      if (report.healed.length) {
-        highlights = [...highlights];
-        onhighlightschange?.(highlights);
-      }
-      brokenHighlightIds = new Set(report.broken);
-      if (report.broken.length) onbrokenhighlights?.(report.broken);
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  const QUOTE_CONTEXT = 48;
-
-  /** W3C TextQuoteSelector-style context around a selection, taken from
-   *  the boundary text nodes — what re-anchors a highlight whose CFI
-   *  stops resolving after the book file is rewritten. The text nodes are
-   *  read as the book wrote them: one that a forced vertical layout split
-   *  around an upright number gives the context its unsplit self would. */
-  function quoteContext(range: Range): { prefix: string; suffix: string } {
-    let prefix = "";
-    let suffix = "";
-    const r = unwrapBoundaries(range);
-    const sc = r.startContainer;
-    if (sc.nodeType === Node.TEXT_NODE) {
-      const { text, offset } = wholeText(sc, r.startOffset);
-      prefix = text.slice(Math.max(0, offset - QUOTE_CONTEXT), offset);
-    }
-    const ec = r.endContainer;
-    if (ec.nodeType === Node.TEXT_NODE) {
-      const { text, offset } = wholeText(ec, r.endOffset);
-      suffix = text.slice(offset, offset + QUOTE_CONTEXT);
-    }
-    return { prefix, suffix };
+    await highlights.heal(c.book, { liveDocs });
   }
 
   async function handleHighlight(raw?: string): Promise<HighlightOut | null> {
-    const cfi = selectedCfi;
-    const text = selectedText;
-    const prefix = selectedPrefix;
-    const suffix = selectedSuffix;
-    const index = selectedIndex ?? core?.currentIndex() ?? null;
+    const passage = {
+      cfi: selectedCfi,
+      text: selectedText,
+      prefix: selectedPrefix,
+      suffix: selectedSuffix,
+      sectionIndex: selectedIndex ?? core?.currentIndex() ?? null,
+    };
     dismissMenu();
-    if (!cfi || !text) return null;
-    const colorRaw = raw ?? lastHighlightRaw;
-    rememberHighlightRaw(colorRaw);
-    try {
-      const created = await sync.createHighlight(bookId, {
-        cfi_range: cfi,
-        text,
-        color: colorRaw,
-        prefix: prefix || null,
-        suffix: suffix || null,
-        section_index: index ?? sectionIndexFromCfi(cfi),
-      });
-      highlights = [...highlights, created];
-      layer?.set(annotationOf(created));
-      onhighlightschange?.(highlights);
-      toastStore.success(m.highlight_saved());
-      return created;
-    } catch (e) {
-      toastStore.error((e as Error).message);
-      return null;
-    }
+    return highlights.create(passage, raw);
   }
 
   /** Change color/style of the existing highlight under the menu. */
   async function handleRestyle(raw: string) {
     const target = existingHighlight;
     dismissMenu();
-    if (!target || target.color === raw) return;
-    rememberHighlightRaw(raw);
-    try {
-      const updated = await sync.updateHighlight(bookId, target.id, {
-        color: raw,
-      });
-      highlights = highlights.map((h) => (h.id === updated.id ? updated : h));
-      layer?.set(annotationOf(updated));
-      onhighlightschange?.(highlights);
-    } catch (e) {
-      toastStore.error((e as Error).message);
-    }
+    await highlights.restyle(target, raw);
   }
 
   async function handleNote() {
     if (existingHighlight) {
       const target = existingHighlight;
       dismissMenu();
-      noteEditorHighlight = target;
+      highlights.noted = target;
       return;
     }
     // New selection: create the highlight first, then attach the note.
     const created = await handleHighlight();
-    if (created) noteEditorHighlight = created;
-  }
-
-  async function handleNoteSave(note: string) {
-    const target = noteEditorHighlight;
-    if (!target) return;
-    try {
-      // Empty string clears the note (backend excludes only None).
-      const updated = await sync.updateHighlight(bookId, target.id, { note });
-      highlights = highlights.map((h) => (h.id === updated.id ? updated : h));
-      onhighlightschange?.(highlights);
-      toastStore.success(m.highlight_note_saved());
-      noteEditorHighlight = null;
-    } catch (e) {
-      toastStore.error((e as Error).message);
-    }
+    if (created) highlights.noted = created;
   }
 
   function handleShare() {
@@ -1716,30 +1561,11 @@ ${darkOverrides}
   async function handleRemoveHighlight() {
     const target = existingHighlight;
     dismissMenu();
-    if (!target) return;
-    try {
-      await removeHighlight(target);
-      toastStore.success(m.book_highlight_removed());
-    } catch (e) {
-      toastStore.error((e as Error).message);
-    }
+    await highlights.removeAndSay(target);
   }
 
-  /** Delete a highlight: the mark and the list entry go first and come
-   *  back if the delete fails (the error is rethrown for the caller). */
-  export async function removeHighlight(hl: HighlightOut) {
-    const prev = highlights;
-    highlights = highlights.filter((h) => h.id !== hl.id);
-    layer?.delete(hl.id);
-    onhighlightschange?.(highlights);
-    try {
-      await sync.deleteHighlight(bookId, hl.id);
-    } catch (e) {
-      highlights = prev;
-      layer?.set(annotationOf(hl));
-      onhighlightschange?.(highlights);
-      throw e;
-    }
+  export function removeHighlight(hl: HighlightOut) {
+    return highlights.remove(hl);
   }
 
   /** Jump to a highlight as a visit: the pre-jump position stays the
@@ -1752,7 +1578,7 @@ ${darkOverrides}
     if (!visiting)
       startPeek(savedPlace ?? (currentCfi || null), currentPercentage);
     userNavigated = true;
-    const index = brokenHighlightIds.has(hl.id) ? sectionIndexOf(hl) : null;
+    const index = highlights.sectionOfBroken(hl);
     const outcome = await reach(index ?? hl.cfi_range, () =>
       displayHighlight(hl),
     );
@@ -1789,21 +1615,13 @@ ${darkOverrides}
   /** The saved highlight the menu is on (restyle/remove), or null for a
    *  fresh selection. */
   let existingHighlight: HighlightOut | null = $state(null);
-  // Height fallbacks before the first render: the single action bar, or
-  // the two-pill stack (picker + actions) shown on an existing highlight.
-  const MENU_H = 44;
-  const MENU_H_STACKED = 96;
-
   function setClampedMenuPosition(x: number, y: number) {
-    const cw = wrapper?.clientWidth ?? window.innerWidth;
-    const menuW = menuEl?.offsetWidth ?? 0;
-    // Centered via -translate-x-1/2; clamp once the width is measurable.
-    menuX =
-      menuW > 0 ? Math.max(menuW / 2 + 8, Math.min(cw - menuW / 2 - 8, x)) : x;
-    // Above the viewport → show below the selection instead.
-    const fallbackH = existingHighlight ? MENU_H_STACKED : MENU_H;
-    const menuH = menuEl?.offsetHeight || fallbackH;
-    menuY = y < menuH + 8 ? y + menuH + 16 : y;
+    ({ x: menuX, y: menuY } = placeMenu(
+      { x, y },
+      menuEl,
+      wrapper?.clientWidth ?? window.innerWidth,
+      !!existingHighlight,
+    ));
   }
 
   /** Show the menu above a range in a section document. Range rects are in
@@ -1839,7 +1657,7 @@ ${darkOverrides}
     selectedPrefix = ctx.prefix;
     selectedSuffix = ctx.suffix;
     existingHighlight =
-      existing ?? highlights.find((h) => h.cfi_range === cfi) ?? null;
+      existing ?? highlights.list.find((h) => h.cfi_range === cfi) ?? null;
     setClampedMenuPosition(x, y);
     showMenu = true;
     menuShownAt = Date.now();
@@ -1951,13 +1769,7 @@ ${darkOverrides}
   async function handleCopy() {
     const text = selectedText;
     dismissMenu();
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      toastStore.success(m.highlight_copied());
-    } catch {
-      toastStore.error(m.highlight_copy_failed());
-    }
+    await copyPassage(text);
   }
 
   // ------------------------------------------------------- illustrations
@@ -2026,7 +1838,7 @@ ${darkOverrides}
   function highlightAt(x: number, y: number, doc: Document) {
     const key = layer?.hitTest(x, y, surfaceOf(doc));
     if (!key) return null;
-    const hl = highlights.find((h) => h.id === key);
+    const hl = highlights.list.find((h) => h.id === key);
     const range = layer?.rangeOf(key, surfaceOf(doc));
     return hl && range ? { hl, range } : null;
   }
@@ -2298,11 +2110,6 @@ ${darkOverrides}
   // ------------------------------------------------------------ lifecycle
 
   onMount(async () => {
-    try {
-      lastHighlightRaw = localStorage.getItem(HIGHLIGHT_STYLE_KEY) ?? "yellow";
-    } catch {
-      // storage unavailable: the default stands
-    }
     // Dynamic import: the paginator registers a custom element at module
     // evaluation, which has no meaning during SSR.
     const { ReaderCore } = await import("#lib/reader/core.ts");
@@ -2363,12 +2170,8 @@ ${darkOverrides}
       const { loaderFromPayload } =
         await import("#lib/reader/loaders/index.ts");
       const loader = await loaderFromPayload(payload);
-      // The list loads alongside the book; a failure leaves the page
-      // readable without marks rather than blocking it.
-      const listing = sync.listHighlights(bookId).catch((e: unknown) => {
-        console.error(e);
-        return [] as HighlightOut[];
-      });
+      // The list loads alongside the book.
+      const listing = highlights.load();
       const illustrationListing: Promise<IllustrationOut[]> = aiBookId
         ? booksApi.getIllustrations(aiBookId).catch(() => [])
         : Promise.resolve([]);
@@ -2422,7 +2225,7 @@ ${darkOverrides}
       void resolveKosyncMarker();
       const list = await listing;
       if (destroyed) return;
-      applyHighlights(list);
+      highlights.show(list);
       void healHighlights();
       const ills = await illustrationListing;
       if (destroyed) return;
@@ -2475,7 +2278,7 @@ ${darkOverrides}
     if (spinnerTimer) clearTimeout(spinnerTimer);
     window.removeEventListener("beforeunload", handleBeforeUnload);
     void saveProgress(false);
-    healAbort?.abort();
+    highlights.destroy();
     layer?.detach();
     layer = null;
     core?.destroy();
@@ -2538,7 +2341,7 @@ ${darkOverrides}
     >
       <HighlightMenu
         hasExisting={!!existingHighlight}
-        activeRaw={existingHighlight?.color ?? lastHighlightRaw}
+        activeRaw={existingHighlight?.color ?? highlights.lastRaw}
         {offline}
         onhighlight={handleHighlight}
         onrestyle={handleRestyle}
@@ -2564,13 +2367,13 @@ ${darkOverrides}
     />
   {/if}
 
-  {#if noteEditorHighlight}
+  {#if highlights.noted}
     <HighlightNoteEditor
-      note={noteEditorHighlight.note ?? ""}
-      text={noteEditorHighlight.text}
+      note={highlights.noted.note ?? ""}
+      text={highlights.noted.text}
       {darkMode}
-      onsave={handleNoteSave}
-      onclose={() => (noteEditorHighlight = null)}
+      onsave={(note) => highlights.saveNote(note)}
+      onclose={() => (highlights.noted = null)}
     />
   {/if}
 

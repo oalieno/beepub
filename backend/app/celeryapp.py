@@ -65,6 +65,7 @@ celery.conf.update(
         "app.tasks.calibre_sync",
         "app.tasks.digests",
         "app.tasks.covers",
+        "app.tasks.page_epubs",
         "app.tasks.reading_copies",
     ],
     beat_schedule={

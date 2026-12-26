@@ -144,7 +144,7 @@
   let authors = $state<string[]>([]);
   let isImageBook = $state(false);
   let isPdf = $state(false);
-  /** Read as pictures: nothing in it can be selected or searched for. */
+  /** Read as pictures: its type is not the reader's to set. */
   let pictured = $derived(isImageBook || isPdf);
   /** What the library's text extraction made of the book (an image book,
    *  its pages mostly pictures: true; text: false), once known — null while it is
@@ -172,7 +172,10 @@
     loader: BookLoader;
     pages: PageEntry[] | null;
     pdf?: string;
+    text?: string | null;
   } | null>(null);
+  /** Nothing in it can be selected or searched for. */
+  let textless = $derived(isPdf ? !claimed?.text : isImageBook);
   /** A PDF always. Otherwise two ways in: the OPF declares pre-paginated
    *  (bought manga, packed comic) and the library has not found the book to be text, or the
    *  library classified the book an image book and every page that says
@@ -403,7 +406,7 @@
   let currentHref = $state("");
   let chapterLabel = $state<string | null>(null);
 
-  // Highlights: BookReader owns the list and the marks; the page shows
+  // Highlights: the reader owns the list and the marks; the page shows
   // the sidebar and the share card.
   let highlights = $state<HighlightOut[]>([]);
   let brokenHighlightIds = $state<Set<string>>(new Set());
@@ -1071,7 +1074,7 @@
       return;
 
     try {
-      await reader?.removeHighlight(hl);
+      await activeReader()?.removeHighlight(hl);
     } catch (e) {
       toastStore.error((e as Error).message);
     }
@@ -1304,7 +1307,7 @@
         {chapterLabel}
         {darkMode}
         {isRtl}
-        isImageBook={pictured}
+        isImageBook={textless}
         highlightCount={highlights.length}
         illustrationCount={illustrations.length}
         offline={!$isOnline}
@@ -1353,6 +1356,7 @@
             loader={claimed.loader}
             pages={claimed.pages}
             pdf={claimed.pdf}
+            text={claimed.text}
             {initialCfi}
             {darkMode}
             mode={pagerMode}
@@ -1360,6 +1364,12 @@
             pageTurn={pagerTurn}
             shift={pagerShift}
             padding={pagerPadding}
+            offline={readerOffline}
+            onhighlightschange={(list) => (highlights = list)}
+            onbrokenhighlights={(ids) => (brokenHighlightIds = new Set(ids))}
+            onshare={(hl) => (shareHighlight = hl)}
+            oncompanion={hasCompanion ? openCompanion : undefined}
+            onpeekchange={(peek) => (peekReturn = peek)}
             onready={handleReaderReady}
             onerror={(e) => {
               pdfProblem = e instanceof PdfError ? e.reason : null;
@@ -1511,7 +1521,7 @@
                 type="button"
                 class="flex items-center gap-1.5 underline underline-offset-4 text-primary transition-opacity hover:opacity-80"
                 data-testid="ng-peek-return"
-                onclick={() => reader?.returnFromPeek()}
+                onclick={() => activeReader()?.returnFromPeek()}
               >
                 <Undo2 size={14} />
                 {peekLabel}
@@ -1618,29 +1628,31 @@
       />
     {/if}
 
-    {#if activeSidebar === "search" && !pictured}
+    {#if activeSidebar === "search" && !textless}
       <SearchSidebar
         {darkMode}
         onselect={(cfi) => {
-          void reader?.displaySearchResult(cfi);
+          void activeReader()?.displaySearchResult(cfi);
           activeSidebar = null;
         }}
         onclose={() => (activeSidebar = null)}
         onsearch={(query, onResults, signal) =>
-          reader?.searchBook(query, onResults, signal) ?? Promise.resolve()}
+          activeReader()?.searchBook(query, onResults, signal) ??
+          Promise.resolve()}
       />
     {/if}
 
-    {#if activeSidebar === "highlights" && !pictured}
+    {#if activeSidebar === "highlights" && !textless}
       <HighlightSidebar
         {highlights}
         {illustrations}
+        illustrated={!isPdf}
         bookId={aiBookId ?? bookId}
         {darkMode}
         brokenIds={brokenHighlightIds}
         onselect={(hl) => {
           activeSidebar = null;
-          void reader?.displayHighlight(hl);
+          void activeReader()?.displayHighlight(hl);
         }}
         ondelete={deleteHighlight}
         onshare={(hl) => (shareHighlight = hl)}
@@ -1653,7 +1665,7 @@
       />
     {/if}
 
-    {#if activeSidebar === "companion" && !pictured}
+    {#if activeSidebar === "companion" && !textless}
       <CompanionSidebar
         bookId={aiBookId ?? bookId}
         {darkMode}
@@ -1661,7 +1673,7 @@
         isAdmin={$authStore.user?.role === UserRole.Admin}
         selectedText={companionSelectedText}
         selectedCfi={companionSelectedCfi}
-        getCurrentCfi={() => reader?.getCurrentCfi() ?? ""}
+        getCurrentCfi={() => activeReader()?.getCurrentCfi() ?? ""}
         onclose={() => (activeSidebar = null)}
       />
     {/if}
@@ -1672,14 +1684,14 @@
     <ReaderBottomBar
       {percentage}
       {peekLabel}
-      onpeekreturn={() => reader?.returnFromPeek()}
+      onpeekreturn={() => activeReader()?.returnFromPeek()}
       canSeek={true}
       ticks={sectionTicks}
       getSeekLabel={(p) => activeReader()?.chapterAtPercentage(p) ?? null}
       onseek={(p) => activeReader()?.seekPercentage(p)}
       {darkMode}
       {isRtl}
-      isImageBook={pictured}
+      isImageBook={textless}
       highlightCount={highlights.length}
       offline={!$isOnline}
       showAi={hasCompanion}

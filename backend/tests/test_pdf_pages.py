@@ -2,7 +2,9 @@
 every other book."""
 
 import json
+import re
 import zipfile
+from dataclasses import dataclass
 
 import pytest
 from lxml import etree, html
@@ -42,7 +44,7 @@ def _read(path: str, name: str) -> bytes:
 
 
 def _paragraphs(path: str, page: int) -> list[str]:
-    body = html.fromstring(_read(path, f"p{page:04d}.xhtml"))
+    body = html.fromstring(_read(path, f"page-{page:04d}.xhtml"))
     return [p.text_content() for p in body.iter("p")]
 
 
@@ -129,19 +131,221 @@ def test_paragraphs_of_vertical_text():
 
     def column(number: int, text: str, top: float = 500) -> _Line:
         left = 300 - number * 20
-        return _Line(text, left, left + 12, top - 12 * len(text), top)
+        boxes = [
+            (left, 595 - top + 12 * i, left + 12, 595 - top + 12 * (i + 1))
+            for i in range(len(text))
+        ]
+        return _Line(text, left, left + 12, top - 12 * len(text), top, boxes)
 
-    assert paragraphs(
+    found = paragraphs(
         [
             column(0, "燈塔的光每晚都會亮起，從來沒有"),
             column(1, "人問是誰點的，也沒有人說要熄。"),
             column(2, "守燈人說，船還沒有回來。", top=476),
             column(3, "燈就不能熄。"),
         ]
-    ) == [
+    )
+    assert [p.text for p in found] == [
         "燈塔的光每晚都會亮起，從來沒有人問是誰點的，也沒有人說要熄。",
         "守燈人說，船還沒有回來。燈就不能熄。",
     ]
+    assert found[1].at == (
+        f"0 2600 1190 120 1440 d{' 120' * 12};12 2400 950 120 720 d{' 120' * 6}"
+    )
+
+
+@dataclass
+class Placed:
+    """A line of a paragraph, as ``data-at`` has it."""
+
+    text: str
+    box: tuple[int, ...]
+    direction: str
+    advances: list[int]
+
+
+def _placed(path: str, page: int = 1) -> list[Placed]:
+    found = []
+    for p in html.fromstring(_read(path, f"page-{page:04d}.xhtml")).iter("p"):
+        units = p.text_content().encode("utf-16-le")
+        lines = [line.split(" ") for line in p.get("data-at").split(";")]
+        starts = [int(line[0]) for line in lines] + [len(units) // 2]
+        assert starts[0] == 0
+        for line, start, end in zip(lines, starts, starts[1:], strict=False):
+            advances = [int(a) for a in line[6:]]
+            assert len(advances) == end - start
+            text = units[start * 2 : end * 2].decode("utf-16-le")
+            found.append(Placed(text, tuple(map(int, line[1:5])), line[5], advances))
+    return found
+
+
+def _near(*box: int):
+    """(How high and deep the letters go is up to the font PDFium takes in
+    place of the one that is not in the file.)"""
+    return pytest.approx(box, abs=6)
+
+
+# The first line of the test PDFs starts 48 points from the left, on a
+# baseline 60 from the top, and is of letters 12 wide. In tenths of a point:
+LEFT, TOP, EM = 480, 504, 120
+
+
+def test_where_the_characters_are(tmp_path):
+    out = _make(tmp_path, build_pdf([PdfPage(["A lamb", "", "  Is lost."])]))
+    first, second = _placed(out)
+    assert (first.text, second.text) == ("A lamb", "Is lost.")
+    assert first.box == _near(LEFT, TOP, 6 * EM, EM)
+    assert second.box == _near(LEFT + 2 * EM, TOP + 2 * 180, 8 * EM, EM)
+    assert first.direction == second.direction == "r"
+    assert first.advances == [EM] * 6
+
+
+def test_the_lines_of_a_paragraph(tmp_path):
+    lines = ["The keeper slept and so", "did the dog."]
+    out = _make(tmp_path, build_pdf([PdfPage(lines)]))
+    first, second = _placed(out)
+    # (The space between two lines takes no room.)
+    assert (first.text, second.text) == ("The keeper slept and so ", "did the dog.")
+    assert first.box == _near(LEFT, TOP, 23 * EM, EM)
+    assert second.box == _near(LEFT, TOP + 180, 12 * EM, EM)
+    assert first.advances == [EM] * 23 + [0]
+
+
+def test_the_lines_of_a_broken_word(tmp_path):
+    lines = ["The keeper of the light-", "house slept."]
+    out = _make(tmp_path, build_pdf([PdfPage(lines)]))
+    first, second = _placed(out)
+    # (The hyphen is not in the text, and so in no box.)
+    assert (first.text, second.text) == ("The keeper of the light", "house slept.")
+    assert first.box == _near(LEFT, TOP, 23 * EM, EM)
+    assert second.box == _near(LEFT, TOP + 180, 12 * EM, EM)
+
+
+def test_what_hangs_under_a_number_is_one_paragraph(tmp_path):
+    lines = ["1. Light the lamp", "   before the sun", "   goes down.", "2. Rest."]
+    out = _make(tmp_path, build_pdf([PdfPage(lines)]))
+    found = html.fromstring(_read(out, "page-0001.xhtml")).iter("p")
+    assert [p.text_content() for p in found] == [
+        "1. Light the lamp before the sun goes down.",
+        "2. Rest.",
+    ]
+
+
+def test_broken_words_do_not_end_the_paragraph(tmp_path):
+    lines = [
+        "The keeper of the light-",
+        "house slept and so did",
+        "the dog, and the light-",
+        "house cat, all that day.",
+    ]
+    out = _make(tmp_path, build_pdf([PdfPage(lines)]))
+    (paragraph,) = html.fromstring(_read(out, "page-0001.xhtml")).iter("p")
+    assert paragraph.text_content() == (
+        "The keeper of the lighthouse slept and so did "
+        "the dog, and the lighthouse cat, all that day."
+    )
+    tops = [run.box[1] for run in _placed(out)]
+    assert tops == _near(*(TOP + 180 * line for line in range(4)))
+
+
+@pytest.mark.parametrize(
+    ("rotate", "box", "direction"),
+    [
+        # The page is 420 by 595 points, and 300 by 500 of it are shown:
+        # 20 are cut off at the left, 25 at the top.
+        (0, (280, 254, 4 * EM, EM), "r"),
+        (90, (5000 - 254 - EM, 280, EM, 4 * EM), "d"),
+        (180, (3000 - 280 - 4 * EM, 5000 - 254 - EM, 4 * EM, EM), "l"),
+        (270, (254, 3000 - 280 - 4 * EM, EM, 4 * EM), "u"),
+    ],
+)
+def test_on_a_page_that_is_cropped_and_turned(tmp_path, rotate, box, direction):
+    page = PdfPage(["lamb"], rotate=rotate, crop=(20, 70, 320, 570))
+    (line,) = _placed(_make(tmp_path, build_pdf([page])))
+    assert line.box == _near(*box)
+    assert (line.direction, line.advances) == (direction, [EM] * 4)
+
+
+def _drawn(*commands: str) -> PdfPage:
+    """A page drawn by hand: ``{lamb}`` is that text."""
+    content = re.sub(
+        r"\{(.+?)\}",
+        lambda m: f"<{m[1].encode('utf-16-be').hex()}>",
+        " ".join(["BT /F1 12 Tf", *commands, "ET"]),
+    )
+    return PdfPage(["".join(commands)], content=content.encode())
+
+
+@pytest.mark.parametrize("text", ["lamb", "l"])
+@pytest.mark.parametrize(
+    ("matrix", "direction"),
+    [("0 1 -1 0", "u"), ("0 -1 1 0", "d"), ("-1 0 0 -1", "l")],
+)
+def test_turned_letters(tmp_path, text, matrix, direction):
+    page = _drawn(f"{matrix} 200 300 Tm {{{text}}} Tj")
+    (line,) = _placed(_make(tmp_path, build_pdf([page])))
+    long = len(text) * EM
+    assert (
+        line.box
+        == {
+            "u": _near(2000 - 96, 2950 - long, EM, long),
+            "d": _near(2000 - 24, 2950, EM, long),
+            "l": _near(2000 - long, 2950 - 24, long, EM),
+        }[direction]
+    )
+    assert (line.direction, line.advances) == (direction, [EM] * len(text))
+
+
+def test_upright_letters_one_under_the_other(tmp_path):
+    """As vertical Chinese is written."""
+    letters = [
+        f"1 0 0 1 200 {500 - 12 * i} Tm {{{c}}} Tj" for i, c in enumerate("lamb")
+    ]
+    (line,) = _placed(_make(tmp_path, build_pdf([_drawn(*letters)])))
+    assert line.text == "lamb"
+    assert line.box == _near(2000, 854, EM, 4 * EM)
+    assert (line.direction, line.advances) == ("d", [EM] * 4)
+
+
+def test_a_word_broken_at_the_end_of_a_column(tmp_path):
+    page = _drawn("48 300 Td {lamb-} Tj 200 200 Td {skin} Tj")
+    first, second = _placed(_make(tmp_path, build_pdf([page])))
+    assert (first.text, second.text) == ("lamb", "skin")
+    assert first.box == _near(480, 2854, 4 * EM, EM)
+    assert second.box == _near(2480, 854, 4 * EM, EM)
+
+
+def test_a_gap_goes_to_the_space_in_it_and_an_overlap_to_the_later_letter(tmp_path):
+    # (A thousandth of the size, to the left, is what the numbers are in.)
+    page = _drawn("48 500 Td [{la} -2000 {mb} 250 {s}] TJ")
+    (line,) = _placed(_make(tmp_path, build_pdf([page])))
+    assert line.text == "la mbs"  # a space of PDFium's making
+    assert line.advances == [EM, EM, 2 * EM, EM, EM - 30, EM]
+
+
+def test_a_character_outside_the_first_plane_is_two_units(tmp_path):
+    (line,) = _placed(_make(tmp_path, build_pdf([PdfPage(["在𠮷野"])])))
+    assert line.text == "在𠮷野"
+    # (The test font has a glyph for either half.)
+    assert line.advances == [EM, 2 * EM, 0, EM]
+
+
+def test_the_text_of_the_whole_book_in_one_file(tmp_path):
+    pages = [PdfPage(PROSE), PdfPage(), PdfPage(["燈塔 <&> 𠮷"])]
+    out = _make(tmp_path, build_pdf(pages))
+    texts = json.loads(_read(out, "text.json"))
+    assert texts == {"pages": [_paragraphs(out, n) for n in (1, 2, 3)]}
+    assert texts["pages"][1:] == [[], ["燈塔 <&> 𠮷"]]
+    opf = etree.fromstring(_read(out, "content.opf"))
+    assert opf.find(".//{*}item[@id='text']").get("href") == "text.json"
+
+
+def test_a_book_without_text_has_no_file_of_it(tmp_path):
+    out = _make(tmp_path, build_pdf([PdfPage(content=b"0 0 9 9 re f")] * 2))
+    opf = etree.fromstring(_read(out, "content.opf"))
+    assert opf.find(".//{*}item[@id='text']") is None
+    with zipfile.ZipFile(out) as epub:
+        assert "OEBPS/text.json" not in epub.namelist()
 
 
 @pytest.mark.parametrize(
@@ -170,7 +374,7 @@ def test_the_outline_is_the_table_of_contents(tmp_path):
     pages = [PdfPage([f"Text of page {n}."]) for n in range(1, 6)]
     out = _make(tmp_path, build_pdf(pages, outline=outline))
 
-    nav = etree.fromstring(_read(out, "nav.xhtml"))
+    nav = etree.fromstring(_read(out, "toc.xhtml"))
 
     def entries(ol):
         found = []
@@ -184,14 +388,14 @@ def test_the_outline_is_the_table_of_contents(tmp_path):
     assert entries(nav.find(".//{*}ol")) == [
         (
             "Part One",
-            "p0002.xhtml",
-            [("The Lamp", "p0002.xhtml", []), ("港口", "p0003.xhtml", [])],
+            "page-0002.xhtml",
+            [("The Lamp", "page-0002.xhtml", []), ("港口", "page-0003.xhtml", [])],
         ),
-        ("Notes & Queries", "p0004.xhtml", []),
+        ("Notes & Queries", "page-0004.xhtml", []),
     ]
     # Each page is titled after what it is in, for the tools that go by it.
     titles = [
-        html.fromstring(_read(out, f"p{n:04d}.xhtml")).findtext(".//title")
+        html.fromstring(_read(out, f"page-{n:04d}.xhtml")).findtext(".//title")
         for n in range(1, 6)
     ]
     assert [title or "" for title in titles] == [

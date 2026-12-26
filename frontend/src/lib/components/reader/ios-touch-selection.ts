@@ -14,7 +14,7 @@ import {
   selectedText,
   unwrapBoundaries,
 } from "#lib/reader/tcy.ts";
-import { snapRangeToWordBounds } from "./word-snap";
+import { snapRangeToWordBounds } from "#lib/reader/word-snap.ts";
 
 export interface IOSTouchCallbacks {
   /** Called when a word/range is selected or extended via drag */
