@@ -279,7 +279,7 @@ async def get_book_recap(
     enqueue a position-bounded summarize run (opening the recap is the
     event; only the chapters it needs are generated, never the whole
     book) — `generating` tells the UI to poll."""
-    await get_accessible_book(book_id, current_user, db)
+    book = await get_accessible_book(book_id, current_user, db)
     current_spine, _ = _parse_cfi(cfi)
 
     result = await db.execute(
@@ -324,7 +324,8 @@ async def get_book_recap(
             for r in chunks
             if r.spine_index < current_spine and r.spine_index not in covered
         ]
-        if missing:
+        # (A PDF's pages are not summarized as they are read.)
+        if missing and book.format != "pdf":
             generating = await _enqueue_recap_summaries(book_id, current_spine - 1)
 
     return RecapOut(sections=sections, has_any=len(rows) > 0, generating=generating)

@@ -300,3 +300,37 @@ async def test_what_cannot_be_read_is_refused(admin_client, library_id, data, sa
     assert response.status_code == 400
     assert response.json()["detail"] == said
     assert stored_files() == before
+
+
+async def test_pages_are_not_summarized_as_they_are_read(
+    admin_client, library_id, monkeypatch
+):
+    """A page is a chunk of its own: following the reader would ask the
+    model about every page turned."""
+    from app.services import llm
+    from app.tasks import summarize
+    from app.tasks.text_extract import _run_extract_book_text
+
+    page = ["The keeper wrote down the weather, as on every day."] * 25
+    pdf = build_pdf([PdfPage(page), PdfPage(page)], title="Harbour Logs")
+    book_id = (await _upload(admin_client, library_id, pdf)).json()["id"]
+    await _run_extract_book_text(book_id)
+    asked = []
+
+    def provider(settings):
+        asked.append("model")
+        raise llm.LLMNotConfiguredError("none")
+
+    monkeypatch.setattr(llm, "get_tag_provider", provider)
+    monkeypatch.setattr(
+        summarize.summarize_chunks, "delay", lambda *a, **kw: asked.append("task")
+    )
+    await summarize._run_summarize_chunks(book_id, up_to_spine_index=1)
+    recap = await admin_client.get(
+        f"/api/books/{book_id}/recap", params={"cfi": "epubcfi(/6/4!/4/2)"}
+    )
+    assert recap.json() == {"sections": [], "has_any": False, "generating": False}
+    assert asked == []
+    # The administrator's own job for the whole library still does.
+    await summarize._run_summarize_chunks(book_id)
+    assert asked == ["model"]

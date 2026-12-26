@@ -400,7 +400,8 @@ async def get_book(
                 if t["is_content"] and t["chapter"] < current_spine
             ]
             missing = [s for s in content_before if s not in summaries]
-            if missing:
+            # (A PDF's pages are not summarized as they are read.)
+            if missing and row.format != "pdf":
                 from app.routers.companion import _enqueue_recap_summaries
 
                 generating = await _enqueue_recap_summaries(

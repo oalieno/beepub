@@ -99,9 +99,15 @@ async def _run_summarize_chunks(
             async with session_factory() as db:
                 # Skip image books — no meaningful text to summarize
                 img_result = await db.execute(
-                    select(Book.is_image_book).where(Book.id == bid)
+                    select(Book.is_image_book, Book.format).where(Book.id == bid)
                 )
-                if img_result.scalar_one_or_none() is True:
+                is_image, book_format = img_result.one_or_none() or (None, None)
+                # A PDF's chunks are its pages: following the reader would
+                # be an LLM call for every page turned, and nothing shows
+                # the summary of a page.
+                if book_format == "pdf" and up_to_spine_index is not None:
+                    return
+                if is_image is True:
                     logger.info(
                         f"Book {book_id} is an image book, skipping summarization"
                     )
