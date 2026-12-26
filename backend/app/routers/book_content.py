@@ -30,7 +30,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import errors
+from app import body_limits, errors
 from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user, require_admin
@@ -514,7 +514,12 @@ async def update_book_cover(
     return book
 
 
-@router.post("/{book_id}/cover", response_model=BookOut)
+@router.post(
+    "/{book_id}/cover",
+    response_model=BookOut,
+    max_body_size=body_limits.COVER,
+    form_limits={"max_files": 1, "max_fields": 4},
+)
 async def upload_book_cover(
     book_id: uuid.UUID,
     current_user: Annotated[User, Depends(require_admin)],

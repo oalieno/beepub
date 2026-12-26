@@ -6,13 +6,14 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import errors
+from app import body_limits, errors
 from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
 from app.models.user import User, UserRole
 from app.rate_limit import limiter
 from app.schemas.auth import (
+    MAX_USERNAME_LENGTH,
     ChangePasswordRequest,
     LoginResponse,
     RefreshResponse,
@@ -31,7 +32,7 @@ from app.services.auth import (
 )
 from app.services.settings import get_setting
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
+router = APIRouter(prefix="/api/auth", tags=["auth"], max_body_size=body_limits.SMALL)
 
 ACCESS_COOKIE_NAME = "token"
 REFRESH_COOKIE_NAME = "refresh_token"
@@ -161,9 +162,12 @@ async def login(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    invalid = errors.INVALID_CREDENTIALS()
+    if len(form_data.username) > MAX_USERNAME_LENGTH:
+        # No account has such a name; nothing to look up, or to count.
+        raise invalid
     if login_throttle.locked(form_data.username):
         raise errors.TOO_MANY_ATTEMPTS()
-    invalid = errors.INVALID_CREDENTIALS()
     if login_throttle.refused(form_data.username, form_data.password):
         raise invalid
     result = await db.execute(select(User).where(User.username == form_data.username))

@@ -32,7 +32,7 @@ server {
     ssl_certificate     /etc/ssl/reader.example.com.crt;
     ssl_certificate_key /etc/ssl/reader.example.com.key;
 
-    client_max_body_size 500m;
+    client_max_body_size 510m;
 
     location / {
         proxy_pass http://192.168.1.10:8080;
@@ -51,7 +51,8 @@ With Traefik or another reverse proxy, check these:
 
 - **Headers**: pass on `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. The last
   two tell BeePub whether the connection is HTTPS and where a sign-in comes from.
-- **Upload size**: allow 500 MB, the largest file BeePub accepts.
+- **Upload size**: allow 510 MB. The largest file BeePub accepts is 500 MB, and the
+  request that carries it is slightly larger.
 - **Timeout**: at least 300 seconds. Books are converted while they are uploaded,
   and large files take longer.
 - **Buffering**: do not buffer responses, or answers from AI features appear

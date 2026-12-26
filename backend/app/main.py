@@ -5,15 +5,17 @@ import uuid
 import redis.asyncio as aioredis
 import structlog
 from fastapi import FastAPI, Request, Response
-from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.extension import _rate_limit_exceeded_handler
 from sqlalchemy import text
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from app import body_limits
 from app.config import settings
 from app.database import AsyncSessionLocal
 from app.errors import ApiError, api_error_handler
@@ -62,18 +64,34 @@ app.add_exception_handler(ApiError, api_error_handler)
 
 @app.exception_handler(RequestValidationError)
 async def log_validation_error(request: Request, exc: RequestValidationError):
-    """A rejected body is otherwise invisible server-side: a client that
-    keeps sending one (a device resyncing a bad record) fails forever with
-    nothing in the log to say which field. Where and why only — never the
-    values, which are the user's."""
+    """What was wrong with a request that could not be read: which field
+    and why, for the first few — never the values, which are the user's,
+    and which could be all of a large request.
+
+    Logged too, as a rejected body is otherwise invisible server-side: a
+    client that keeps sending one (a device resyncing a bad record) fails
+    forever with nothing in the log to say which field."""
+
+    def short(part: str | int) -> str | int:
+        # (A field of a map is named by the sender; so may be a message.)
+        return part[:200] if isinstance(part, str) else part
+
+    problems = [
+        {
+            "type": e["type"],
+            "loc": [short(part) for part in e["loc"]],
+            "msg": short(e["msg"]),
+        }
+        for e in exc.errors()[:20]
+    ]
     structlog.get_logger().warning(
         "request_validation_failed",
         errors=[
-            {"loc": ".".join(str(p) for p in e["loc"]), "type": e["type"]}
-            for e in exc.errors()[:20]
+            {"loc": ".".join(str(part) for part in p["loc"]), "type": p["type"]}
+            for p in problems
         ],
     )
-    return await request_validation_exception_handler(request, exc)
+    return JSONResponse({"detail": problems}, status_code=422)
 
 
 # Resolve the real client IP from X-Forwarded-For. Without this,
@@ -83,6 +101,11 @@ async def log_validation_error(request: Request, exc: RequestValidationError):
 # safe here: the backend port is not published — it is only reachable
 # through nginx on the internal docker network.
 app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=["*"])
+
+# The middlewares run in the reverse of the order they are added in. This
+# one has to be inside CORSMiddleware (added further down), or the app
+# could not read its answer — which rules out FastAPI(max_body_size=...).
+app.add_middleware(RequestBodyLimitMiddleware, max_body_size=body_limits.DEFAULT)
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):

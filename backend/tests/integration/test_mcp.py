@@ -301,3 +301,26 @@ async def test_search_passages_and_highlights(admin_client: AsyncClient):
     assert len(out["highlights"]) == 1
     assert out["highlights"][0]["text"] == "神秘的鳳梨"
     assert out["highlights"][0]["note"] == "重要線索"
+
+
+async def test_a_request_too_large_is_refused(admin_client, client):
+    token = await _pat(admin_client)
+    padding = b" " * 1024 * 1024
+    call = b'{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}' + padding
+
+    async def in_pieces():
+        # (Without a length said up front.)
+        for start in range(0, len(call), 64 * 1024):
+            yield call[start : start + 64 * 1024]
+
+    for body in (call, in_pieces()):
+        response = await client.post(
+            "/mcp",
+            content=body,
+            headers={
+                **RPC_HEADERS,
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+        )
+        assert response.status_code == 413, response.text

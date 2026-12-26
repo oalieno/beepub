@@ -15,21 +15,28 @@ letting someone try again.
 
 import hashlib
 import time
+from collections import OrderedDict
 
 WINDOW_SECONDS = 15 * 60
 MAX_WRONG_PASSWORDS = 10
 _MAX_ACCOUNTS = 10_000
 
-# account name → {digest of a wrong password: when it was tried}
-_wrong: dict[str, dict[str, float]] = {}
+# digest of an account name → {digest of a wrong password: when it was
+# tried}, the account tried longest ago first. Digests, because the names
+# are whatever was sent: they need not be accounts, nor short.
+_wrong: OrderedDict[str, dict[str, float]] = OrderedDict()
 
 
 def _digest(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def _account(username: str) -> str:
+    return _digest(username.casefold())
+
+
 def _recent(username: str) -> dict[str, float]:
-    key = username.casefold()
+    key = _account(username)
     tried = _wrong.get(key)
     if not tried:
         return {}
@@ -56,12 +63,23 @@ def locked(username: str) -> bool:
 
 
 def record_wrong(username: str, secret: str) -> None:
-    if len(_wrong) >= _MAX_ACCOUNTS:
-        # Names that were never accounts, most likely: start over rather
-        # than grow without bound.
-        _wrong.clear()
-    _wrong.setdefault(username.casefold(), {})[_digest(secret)] = time.monotonic()
+    now = time.monotonic()
+    key = _account(username)
+    _wrong.setdefault(key, {})[_digest(secret)] = now
+    _wrong.move_to_end(key)
+    _let_go_of_the_oldest(now - WINDOW_SECONDS)
+
+
+def _let_go_of_the_oldest(cutoff: float) -> None:
+    """Drop the accounts whose count has run out, and, past the size the
+    table may have, the ones tried longest ago — names that were never
+    accounts, most likely."""
+    while _wrong:
+        tried = next(iter(_wrong.values()))
+        if len(_wrong) <= _MAX_ACCOUNTS and max(tried.values()) >= cutoff:
+            return
+        _wrong.popitem(last=False)
 
 
 def record_right(username: str) -> None:
-    _wrong.pop(username.casefold(), None)
+    _wrong.pop(_account(username), None)

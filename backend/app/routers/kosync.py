@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import body_limits
 from app.database import get_db
 from app.models.book import Book
 from app.models.kosync import KosyncProgress
@@ -47,7 +48,7 @@ from app.services.kosync_bridge import (
     bridge_kosync_percentage,
 )
 
-router = APIRouter(tags=["kosync"])
+router = APIRouter(tags=["kosync"], max_body_size=body_limits.SMALL)
 
 _credential_cache = CredentialCache()
 

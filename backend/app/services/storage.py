@@ -11,7 +11,8 @@ from app.config import settings
 from app.plugins.metadata import registry as metadata_registry
 
 # Hard cap for any uploaded file. Image-heavy manga epubs are legitimately
-# large, so this is set generously. Must match nginx `client_max_body_size`.
+# large, so this is set generously. What a request may send, and what nginx
+# lets through, follow from it (app/body_limits.py).
 MAX_UPLOAD_SIZE = 500 * 1024 * 1024  # 500 MB
 
 # Server-side cover fetches only ever target hosts the metadata plugins

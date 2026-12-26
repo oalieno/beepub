@@ -4,9 +4,12 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.models.user import UserRole
 
+# As long as users.username is.
+MAX_USERNAME_LENGTH = 50
+
 
 class RegisterRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=50)
+    username: str = Field(min_length=1, max_length=MAX_USERNAME_LENGTH)
     password: str = Field(min_length=8)
 
 
@@ -26,7 +29,7 @@ class ChangePasswordRequest(BaseModel):
 
 
 class UpdateUsernameRequest(BaseModel):
-    new_username: str = Field(min_length=1, max_length=50)
+    new_username: str = Field(min_length=1, max_length=MAX_USERNAME_LENGTH)
 
     @field_validator("new_username", mode="before")
     @classmethod

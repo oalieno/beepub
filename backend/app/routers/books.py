@@ -16,7 +16,7 @@ from sqlalchemy import and_, exists, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.functions import coalesce
 
-from app import errors
+from app import body_limits, errors
 from app.database import get_db
 from app.deps import get_current_user, require_admin
 from app.models.book import Book
@@ -62,7 +62,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/books", tags=["books"])
 
 
-@router.post("", response_model=BookOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=BookOut,
+    status_code=status.HTTP_201_CREATED,
+    max_body_size=body_limits.UPLOAD,
+    form_limits={"max_files": 1, "max_fields": 4},
+)
 async def upload_book(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -79,7 +85,13 @@ async def upload_book(
     return book
 
 
-@router.post("/bulk", response_model=list[BookOut], status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/bulk",
+    response_model=list[BookOut],
+    status_code=status.HTTP_201_CREATED,
+    max_body_size=body_limits.UPLOAD,
+    form_limits={"max_fields": 4},
+)
 async def upload_books_bulk(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],

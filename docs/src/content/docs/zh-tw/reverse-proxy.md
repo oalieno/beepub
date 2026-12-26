@@ -29,7 +29,7 @@ server {
     ssl_certificate     /etc/ssl/reader.example.com.crt;
     ssl_certificate_key /etc/ssl/reader.example.com.key;
 
-    client_max_body_size 500m;
+    client_max_body_size 510m;
 
     location / {
         proxy_pass http://192.168.1.10:8080;
@@ -47,7 +47,7 @@ server {
 使用 Traefik 或其他反向代理時，請確認下列項目：
 
 - **標頭**：轉送 `Host`、`X-Forwarded-Proto` 與 `X-Forwarded-For`。BeePub 依後兩者判斷連線是否為 HTTPS，以及登入請求的來源。
-- **上傳大小**：允許 500 MB，即 BeePub 單一檔案的上限。
+- **上傳大小**：允許 510 MB。BeePub 單一檔案的上限為 500 MB，上傳請求會比檔案稍大。
 - **逾時**：不少於 300 秒。上傳時會同時轉檔，較大的檔案需要較長的時間。
 - **緩衝**：不緩衝回應，否則 AI 的回答會延遲顯示。
 

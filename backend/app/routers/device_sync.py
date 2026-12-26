@@ -30,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import body_limits
 from app.database import get_db
 from app.deps import get_current_user
 from app.models.book import Book
@@ -248,7 +249,11 @@ def _rebuilt_progress(body: SyncProgressIn, previous: dict | None) -> dict:
     return progress
 
 
-@router.post("/{book_id}/sync", response_model=BookSyncResponse)
+@router.post(
+    "/{book_id}/sync",
+    response_model=BookSyncResponse,
+    max_body_size=body_limits.READING_STATE,
+)
 async def sync_reading_state(
     book_id: uuid.UUID,
     body: BookSyncRequest,
