@@ -1,4 +1,5 @@
 import { frameSandbox } from '../../frame-sandbox.ts'
+import { untilInForce } from '../../styles-in-force.ts'
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -314,9 +315,14 @@ class View {
     async load(src, afterLoad, beforeRender) {
         if (typeof src !== 'string') throw new Error(`${src} is not string`)
         return new Promise(resolve => {
-            this.#iframe.addEventListener('load', () => {
+            this.#iframe.addEventListener('load', async () => {
                 const doc = this.document
-                afterLoad?.(doc)
+                // BeePub: only WebKit has to be waited for (see VENDOR.md)
+                const styled = afterLoad?.(doc)
+                if (styled) {
+                    await styled
+                    if (this.document !== doc) return
+                }
 
                 // it needs to be visible for Firefox to get computed style
                 this.#iframe.style.display = 'block'
@@ -429,6 +435,8 @@ class View {
         }
     }
     expand() {
+        // BeePub: asked for (fonts are ready) before the first layout
+        if (this.#layout.gap == null) return
         const { documentElement } = this.document
         if (this.#column) {
             const side = this.#vertical ? 'height' : 'width'
@@ -1053,14 +1061,23 @@ export class Paginator extends HTMLElement {
         if (src) {
             const view = this.#createView()
             const afterLoad = doc => {
+                // BeePub: the styles are set here, for `goTo` and `reload`
+                // alike, and are in force before anyone reads the section
+                const loaded = () => {
+                    if (view.document === doc) onLoad?.({ doc, index })
+                }
+                let styled = null
                 if (doc.head) {
                     const $styleBefore = doc.createElement('style')
                     doc.head.prepend($styleBefore)
                     const $style = doc.createElement('style')
                     doc.head.append($style)
                     this.#styleMap.set(doc, [$styleBefore, $style])
+                    this.setStyles(this.#styles)
+                    styled = untilInForce(doc, $style)
                 }
-                onLoad?.({ doc, index })
+                if (styled) return styled.then(loaded)
+                loaded()
             }
             const beforeRender = this.#beforeRender.bind(this)
             await view.load(src, afterLoad, beforeRender)
@@ -1085,7 +1102,6 @@ export class Paginator extends HTMLElement {
             const oldIndex = this.#index
             const onLoad = detail => {
                 this.sections[oldIndex]?.unload?.()
-                this.setStyles(this.#styles)
                 this.dispatchEvent(new CustomEvent('load', { detail }))
             }
             await this.#display(Promise.resolve(this.sections[index].load())
@@ -1111,7 +1127,6 @@ export class Paginator extends HTMLElement {
         if (styles !== undefined) this.#styles = styles
         this.sections[index].unload?.()
         const onLoad = detail => {
-            this.setStyles(this.#styles)
             this.dispatchEvent(new CustomEvent('load', { detail }))
         }
         await this.#display(Promise.resolve(this.sections[index].load())

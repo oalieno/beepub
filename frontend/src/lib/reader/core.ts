@@ -1558,6 +1558,7 @@ export class ReaderCore {
         book,
         styles: () => this.#composedStyles(),
         layout: () => this.#stripLayout,
+        direction: () => this.forcedWritingMode(),
         background: this.#pageColor,
         reducedMotion: prefersReducedMotion,
         onload: (detail) => this.#onStripLoad(detail),

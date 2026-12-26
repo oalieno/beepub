@@ -52,6 +52,7 @@
  */
 import type { Book, NavTarget } from "./core";
 import { frameSandbox } from "./frame-sandbox.ts";
+import { untilInForce } from "./styles-in-force.ts";
 import { getVisibleRange } from "./vendor/foliate/paginator.js";
 import { PAGE_HEIGHT_UNIT, PAGE_WIDTH_UNIT } from "./page-units";
 
@@ -79,6 +80,9 @@ export interface StripOptions {
   book: Book;
   styles: () => string | [string, string];
   layout: () => StripLayout;
+  /** The way the book is to run, where that is settled; null where each
+   *  chapter's own styles say. */
+  direction: () => "horizontal" | "vertical" | null;
   background: string;
   reducedMotion: () => boolean;
   /** A chapter's document, styled and set the strip's way, before it is
@@ -611,8 +615,21 @@ html body svg[viewBox] {
     doc.head.append(last);
     const layout = doc.createElement("style");
     doc.head.append(layout);
-    const mode = doc.defaultView?.getComputedStyle(doc.body).writingMode;
-    const ownVertical = !!mode && mode.startsWith("vertical");
+    /** Whether the chapter is still wanted once `style` is in force. */
+    const wears = async (style: HTMLStyleElement) => {
+      await untilInForce(doc, style);
+      if (!stale()) return true;
+      frame.remove();
+      section.unload();
+      return false;
+    };
+    if (!(await wears(last))) return null;
+    const direction = this.#o.direction();
+    const ownVertical = direction
+      ? direction === "vertical"
+      : !!doc.defaultView
+          ?.getComputedStyle(doc.body)
+          .writingMode.startsWith("vertical");
     const vertical = decide ? ownVertical : this.#vertical;
     // Across the strip a chapter has the screen. The chapter the strip
     // is opened on is measured before the strip runs its way (what is on
@@ -634,6 +651,7 @@ html body svg[viewBox] {
         : { width: "100%", height: "0" },
     );
     layout.textContent = this.#layoutCss(vertical);
+    if (!(await wears(layout))) return null;
     this.#o.onload({ doc, index, ownVertical });
     this.#watchTouches(doc);
     this.#watchWheel(doc);
