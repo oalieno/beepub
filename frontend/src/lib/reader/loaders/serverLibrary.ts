@@ -43,6 +43,9 @@ export function makeServerLoader(
   async function request(
     href: string,
     range?: string,
+    // (A browser's cache takes requests for one address in turn, and could
+    // put parts of two versions of a file together.)
+    cache: RequestCache = range ? "no-store" : "default",
   ): Promise<{ chunks: Uint8Array[]; range: string | null } | null> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -56,9 +59,7 @@ export function makeServerLoader(
         fetch(urlFor(href), {
           headers: { ...authHeader?.(), ...(range ? { Range: range } : {}) },
           signal: controller.signal,
-          // (A browser's cache takes requests for one address in turn, and
-          // could put parts of two versions of a file together.)
-          cache: range ? "no-store" : "default",
+          cache,
         });
       let res = await ask();
       // (The login's short-lived half ran out while the book was open.)
@@ -90,7 +91,15 @@ export function makeServerLoader(
 
   return {
     async loadText(href) {
-      const res = await request(href);
+      // The package says what is in the book, and is what a book that was
+      // changed is known by: the browser asks whether the one it kept is
+      // still good, and makes do with it when nobody answers.
+      const res = href.endsWith(".opf")
+        ? await request(href, undefined, "no-cache").catch((e) => {
+            if (e instanceof LoaderHttpError) throw e;
+            return request(href, undefined, "force-cache");
+          })
+        : await request(href);
       if (!res) return null;
       // As Response.text() reads it: UTF-8, a leading BOM dropped.
       const decoder = new TextDecoder();
