@@ -4,6 +4,7 @@ import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, type Plugin } from "vite";
@@ -40,6 +41,17 @@ function pdfjsFiles(): Plugin {
   };
 }
 
+const sha256 = (script: string) =>
+  `sha256-${createHash("sha256").update(script).digest("base64")}` as const;
+
+/** The scripts written into src/app.html itself. */
+const shellScripts = Array.from(
+  readFileSync("src/app.html", "utf8").matchAll(
+    /<script>([\s\S]*?)<\/script>/g,
+  ),
+  ([, script]) => sha256(script),
+);
+
 export default defineConfig({
   plugins: [
     pdfjsFiles(),
@@ -54,6 +66,30 @@ export default defineConfig({
       adapter: isCapacitor
         ? adapterStatic({ fallback: "index.html" })
         : adapterNode(),
+
+      // Only the app's own scripts run: those of a page SvelteKit makes
+      // (it names them, by a nonce, or by hash in the app's one built
+      // page) and what they load. A book's page is a blob, and inherits
+      // this policy from the page that made it. Not `self` alone: a book's
+      // files come from this site's address too. (Browsers that know
+      // `strict-dynamic` pass over `self`; it is there for the others.)
+      csp: {
+        mode: "auto",
+        directives: {
+          "script-src": [
+            "self",
+            "strict-dynamic",
+            ...shellScripts,
+            // What Svelte writes on a server-rendered element that has a
+            // load or error handler, to keep the event until it hydrates.
+            "unsafe-hashes",
+            sha256("this.__e=event"),
+          ],
+          "worker-src": ["self"],
+          "object-src": ["none"],
+          "base-uri": ["self"],
+        },
+      },
 
       // Overridable so a second dev instance on the same working tree (the
       // e2e dev stack) doesn't fight the lab dev container over .svelte-kit.

@@ -14,6 +14,7 @@ import {
   resetProgress,
   seedFixture,
   type Fixture,
+  mouseDrag,
 } from "./ng-helpers";
 
 /**
@@ -278,13 +279,7 @@ for (const [name, fixture, index, word] of [
     expect(at).toBeTruthy();
     const from = { x: at.x + 2, y: at.y + 2 };
     const to = { x: at.x + at.w - 2, y: at.y + at.h - 2 };
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, {
-      steps: 4,
-    });
-    await page.mouse.move(to.x, to.y, { steps: 4 });
-    await page.mouse.up();
+    await mouseDrag(page, [from, to], 8);
     await expect(menu(page)).toBeVisible();
     // The menu stands by the selection, in the chapter it is in.
     const menuBox = (await menu(page).boundingBox())!;
@@ -348,11 +343,15 @@ test("a drag that begins in one chapter and ends over the next selects in the fi
   // From the last words of the first chapter down into the second.
   const tail = (await boxOf(page, 0, "morning distant tide"))!;
   expect(tail).toBeTruthy();
-  await page.mouse.move(tail.x + 2, tail.y + tail.h / 2);
-  await page.mouse.down();
-  await page.mouse.move(tail.x + 40, tail.y + tail.h / 2, { steps: 4 });
-  await page.mouse.move(heading.x + 80, heading.y + 60, { steps: 8 });
-  await page.mouse.up();
+  await mouseDrag(
+    page,
+    [
+      { x: tail.x + 2, y: tail.y + tail.h / 2 },
+      { x: tail.x + 40, y: tail.y + tail.h / 2 },
+      { x: heading.x + 80, y: heading.y + 60 },
+    ],
+    8,
+  );
   await page.waitForTimeout(400);
   expect(errors).toEqual([]);
   const selected = await page.evaluate(() =>

@@ -51,6 +51,7 @@
  * memory, for probes and tests: nothing is drawn from it.
  */
 import type { Book, NavTarget } from "./core";
+import { frameSandbox } from "./frame-sandbox.ts";
 import { getVisibleRange } from "./vendor/foliate/paginator.js";
 import { PAGE_HEIGHT_UNIT, PAGE_WIDTH_UNIT } from "./page-units";
 
@@ -576,9 +577,8 @@ html body svg[viewBox] {
     frame.style.visibility = "hidden";
     frame.dataset.index = String(index);
     const iframe = document.createElement("iframe");
-    // As the paginator's frames (on iOS the gesture layer's CSP keeps a
-    // book's scripts from running, there as here).
-    iframe.setAttribute("sandbox", "allow-same-origin allow-scripts");
+    // As the paginator's frames.
+    iframe.setAttribute("sandbox", frameSandbox());
     iframe.setAttribute("scrolling", "no");
     iframe.style.display = "block";
     iframe.style.border = "0";

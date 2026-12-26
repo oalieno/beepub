@@ -14,6 +14,7 @@ import {
   seedFixture,
   touchTap,
   type Fixture,
+  mouseDrag,
 } from "./ng-helpers";
 
 /**
@@ -344,15 +345,7 @@ async function highlightByDrag(page: Page, phrase: string): Promise<Row> {
       to: { x: frame.left + to.x, y: frame.top + to.y },
     };
   }, phrase);
-  await page.mouse.move(ends.from.x, ends.from.y);
-  await page.mouse.down();
-  await page.mouse.move(
-    (ends.from.x + ends.to.x) / 2,
-    (ends.from.y + ends.to.y) / 2,
-    { steps: 4 },
-  );
-  await page.mouse.move(ends.to.x, ends.to.y, { steps: 4 });
-  await page.mouse.up();
+  await mouseDrag(page, [ends.from, ends.to], 8);
   return saveFromMenu(page);
 }
 

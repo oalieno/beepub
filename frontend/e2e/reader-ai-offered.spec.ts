@@ -6,6 +6,7 @@ import {
   pointOnWord,
   seedBook,
   touchTap,
+  mouseDrag,
 } from "./ng-helpers";
 
 /**
@@ -37,10 +38,10 @@ async function selectionMenu(page: Page, touch: boolean) {
     const cdp = await page.context().newCDPSession(page);
     await touchTap(cdp, { x, y }, 900);
   } else {
-    await page.mouse.move(x - 20, y);
-    await page.mouse.down();
-    await page.mouse.move(x + 20, y, { steps: 5 });
-    await page.mouse.up();
+    await mouseDrag(page, [
+      { x: x - 20, y },
+      { x: x + 20, y },
+    ]);
   }
   const menu = page.getByTestId("highlight-menu");
   await expect(menu).toBeVisible();

@@ -776,3 +776,39 @@ export function simulateApp(page: Page, settings: Record<string, string>) {
     }
   }, settings);
 }
+
+/** Press the mouse at the first point and drag it through the others —
+ *  real input, by CDP. (`page.mouse` cannot drag over a book: it looks for
+ *  a drag-and-drop with a timer inside every frame, and in a frame without
+ *  scripts no timer of its own ever fires.) */
+export async function mouseDrag(
+  page: Page,
+  [start, ...points]: { x: number; y: number }[],
+  steps = 4,
+) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: string, x: number, y: number, held: boolean) =>
+    cdp.send("Input.dispatchMouseEvent", {
+      type: type as "mouseMoved",
+      x,
+      y,
+      button: type === "mouseMoved" && !held ? "none" : "left",
+      buttons: held ? 1 : 0,
+      clickCount: type === "mouseMoved" ? 0 : 1,
+    });
+  await send("mouseMoved", start.x, start.y, false);
+  await send("mousePressed", start.x, start.y, true);
+  let from = start;
+  for (const to of points) {
+    for (let i = 1; i <= steps; i++)
+      await send(
+        "mouseMoved",
+        from.x + ((to.x - from.x) * i) / steps,
+        from.y + ((to.y - from.y) * i) / steps,
+        true,
+      );
+    from = to;
+  }
+  await send("mouseReleased", from.x, from.y, false);
+  await cdp.detach();
+}

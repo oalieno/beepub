@@ -1,3 +1,5 @@
+import { frameSandbox } from '../../frame-sandbox.ts'
+
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const debounce = (f, wait, immediate) => {
@@ -299,9 +301,8 @@ class View {
             display: 'none',
             width: '100%', height: '100%',
         })
-        // `allow-scripts` is needed for events because of WebKit bug
-        // https://bugs.webkit.org/show_bug.cgi?id=218086
-        this.#iframe.setAttribute('sandbox', 'allow-same-origin allow-scripts')
+        // BeePub: no `allow-scripts` where events work without it (see VENDOR.md)
+        this.#iframe.setAttribute('sandbox', frameSandbox())
         this.#iframe.setAttribute('scrolling', 'no')
     }
     get element() {
