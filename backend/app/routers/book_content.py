@@ -360,9 +360,11 @@ async def get_book_content(
     except KeyError:
         raise errors.PATH_NOT_IN_EPUB() from None
     content_type, _ = mimetypes.guess_type(path)
-    # A chapter is not sent as a page at all (the reader goes by the
-    # book's own manifest, not by this header).
-    if content_type is None or content_type in _DOCUMENT_TYPES:
+    # Only what can do nothing by itself is sent as what it is. A chapter
+    # is not sent as a page, nor a script as a script, which a book could
+    # otherwise name as one of this site's own. (The reader goes by the
+    # book's own manifest, not by this header.)
+    if content_type is None or not _PASSIVE_TYPE.fullmatch(content_type):
         content_type = "application/octet-stream"
 
     return Response(
@@ -372,7 +374,10 @@ async def get_book_content(
     )
 
 
-_DOCUMENT_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+_PASSIVE_TYPE = re.compile(
+    r"(image|audio|video|font)/.+|text/(css|plain|vtt)"
+    r"|application/(vnd\.ms-opentype|(x-)?font-.+)"
+)
 
 
 def _read_epub_entry(file_path: str, path: str) -> bytes:

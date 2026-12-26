@@ -59,3 +59,34 @@ async def test_a_chapter_named_html_is_not_served_as_a_page(admin_client):
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/octet-stream"
     assert response.headers["content-security-policy"] == "sandbox"
+
+
+async def test_a_script_in_a_book_is_not_served_as_one(admin_client):
+    """The app runs scripts from its own address; a book's files have it too."""
+    library_id = await create_library(admin_client)
+    epub = BytesIO(build_epub())
+    files = {
+        "a.js": "application/octet-stream",
+        "a.mjs": "application/octet-stream",
+        "a.xml": "application/octet-stream",
+        "a.json": "application/octet-stream",
+        "a.css": "text/css",
+        "a.png": "image/png",
+        "a.svg": "image/svg+xml",
+    }
+    with zipfile.ZipFile(epub, "a") as book_zip:
+        for name in files:
+            book_zip.writestr(f"OEBPS/{name}", "x")
+    response = await admin_client.post(
+        "/api/books",
+        files={"file": ("book.epub", epub.getvalue(), "application/epub+zip")},
+        data={"library_id": library_id},
+    )
+    assert response.status_code == 201, response.text
+
+    content = f"/api/books/{response.json()['id']}/content/OEBPS"
+    for name, content_type in files.items():
+        response = await admin_client.get(f"{content}/{name}")
+        assert response.status_code == 200
+        assert response.headers["content-type"].split(";")[0] == content_type, name
+        assert response.headers["x-content-type-options"] == "nosniff"
