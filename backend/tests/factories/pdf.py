@@ -27,6 +27,11 @@ class PdfPage:
     mapped: bool = True
     # Replaces the page's drawing altogether.
     content: bytes | None = None
+    # The rectangles of the page that are links, and what the link does, in
+    # PDF's own words. ("%(page 2)d" is the third page.)
+    links: list[tuple[tuple[float, float, float, float], str]] = field(
+        default_factory=list
+    )
 
 
 @dataclass
@@ -178,12 +183,25 @@ def build_pdf(
         if page.rotate:
             body += b" /Rotate %d" % page.rotate
         body += b" /Contents %d 0 R" % drawing
+        if page.links:
+            body += b" /Annots [" + b" ".join(b"%d 0 R" % add(b"") for _ in page.links)
+            body += b"]"
         body += b" /Resources << /Font << /F1 %d 0 R /F2 %d 0 R >> >> >>" % (
             mapped,
             unmapped,
         )
         kids.append(add(body))
     refs = b" ".join(b"%d 0 R" % kid for kid in kids)
+    names = {f"page {i}": kid for i, kid in enumerate(kids)}
+    for page, kid in zip(pages, kids, strict=True):
+        annots = re.search(rb"/Annots \[([^]]*)\]", objects[kid - 1][0])
+        numbers = re.findall(rb"(\d+) 0 R", annots[1]) if annots else []
+        for number, (rect, does) in zip(numbers, page.links, strict=True):
+            put(
+                int(number),
+                b"<< /Type /Annot /Subtype /Link /Rect [%g %g %g %g] %s >>"
+                % (*rect, (does % names).encode()),
+            )
     put(tree, b"<< /Type /Pages /Count %d /Kids [%s] >>" % (len(kids), refs))
 
     def bookmarks(entries: list[PdfOutline], parent: int) -> bytes:

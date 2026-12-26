@@ -44,7 +44,7 @@ def _read(path: str, name: str) -> bytes:
 
 
 def _paragraphs(path: str, page: int) -> list[str]:
-    body = html.fromstring(_read(path, f"page-{page:04d}.xhtml"))
+    body = html.fromstring(_read(path, f"v3/page-{page:04d}.xhtml"))
     return [p.text_content() for p in body.iter("p")]
 
 
@@ -166,7 +166,7 @@ class Placed:
 
 def _placed(path: str, page: int = 1) -> list[Placed]:
     found = []
-    for p in html.fromstring(_read(path, f"page-{page:04d}.xhtml")).iter("p"):
+    for p in html.fromstring(_read(path, f"v3/page-{page:04d}.xhtml")).iter("p"):
         units = p.text_content().encode("utf-16-le")
         lines = [line.split(" ") for line in p.get("data-at").split(";")]
         starts = [int(line[0]) for line in lines] + [len(units) // 2]
@@ -224,7 +224,7 @@ def test_the_lines_of_a_broken_word(tmp_path):
 def test_what_hangs_under_a_number_is_one_paragraph(tmp_path):
     lines = ["1. Light the lamp", "   before the sun", "   goes down.", "2. Rest."]
     out = _make(tmp_path, build_pdf([PdfPage(lines)]))
-    found = html.fromstring(_read(out, "page-0001.xhtml")).iter("p")
+    found = html.fromstring(_read(out, "v3/page-0001.xhtml")).iter("p")
     assert [p.text_content() for p in found] == [
         "1. Light the lamp before the sun goes down.",
         "2. Rest.",
@@ -239,7 +239,7 @@ def test_broken_words_do_not_end_the_paragraph(tmp_path):
         "house cat, all that day.",
     ]
     out = _make(tmp_path, build_pdf([PdfPage(lines)]))
-    (paragraph,) = html.fromstring(_read(out, "page-0001.xhtml")).iter("p")
+    (paragraph,) = html.fromstring(_read(out, "v3/page-0001.xhtml")).iter("p")
     assert paragraph.text_content() == (
         "The keeper of the lighthouse slept and so did "
         "the dog, and the lighthouse cat, all that day."
@@ -333,11 +333,11 @@ def test_a_character_outside_the_first_plane_is_two_units(tmp_path):
 def test_the_text_of_the_whole_book_in_one_file(tmp_path):
     pages = [PdfPage(PROSE), PdfPage(), PdfPage(["燈塔 <&> 𠮷"])]
     out = _make(tmp_path, build_pdf(pages))
-    texts = json.loads(_read(out, "text.json"))
+    texts = json.loads(_read(out, "v3/text.json"))
     assert texts == {"pages": [_paragraphs(out, n) for n in (1, 2, 3)]}
     assert texts["pages"][1:] == [[], ["燈塔 <&> 𠮷"]]
     opf = etree.fromstring(_read(out, "content.opf"))
-    assert opf.find(".//{*}item[@id='text']").get("href") == "text.json"
+    assert opf.find(".//{*}item[@id='text']").get("href") == "v3/text.json"
 
 
 def test_a_book_without_text_has_no_file_of_it(tmp_path):
@@ -345,7 +345,7 @@ def test_a_book_without_text_has_no_file_of_it(tmp_path):
     opf = etree.fromstring(_read(out, "content.opf"))
     assert opf.find(".//{*}item[@id='text']") is None
     with zipfile.ZipFile(out) as epub:
-        assert "OEBPS/text.json" not in epub.namelist()
+        assert "OEBPS/v3/text.json" not in epub.namelist()
 
 
 @pytest.mark.parametrize(
@@ -374,7 +374,7 @@ def test_the_outline_is_the_table_of_contents(tmp_path):
     pages = [PdfPage([f"Text of page {n}."]) for n in range(1, 6)]
     out = _make(tmp_path, build_pdf(pages, outline=outline))
 
-    nav = etree.fromstring(_read(out, "toc.xhtml"))
+    nav = etree.fromstring(_read(out, "v3/toc.xhtml"))
 
     def entries(ol):
         found = []
@@ -395,7 +395,7 @@ def test_the_outline_is_the_table_of_contents(tmp_path):
     ]
     # Each page is titled after what it is in, for the tools that go by it.
     titles = [
-        html.fromstring(_read(out, f"page-{n:04d}.xhtml")).findtext(".//title")
+        html.fromstring(_read(out, f"v3/page-{n:04d}.xhtml")).findtext(".//title")
         for n in range(1, 6)
     ]
     assert [title or "" for title in titles] == [
@@ -497,3 +497,55 @@ def test_it_is_not_given_our_secrets(tmp_path, monkeypatch):
     with pytest.raises(PdfError):
         _make(tmp_path, build_pdf())
     assert "a secret" not in seen.read_text()
+
+
+def test_links(tmp_path):
+    pages = [
+        PdfPage(
+            ["See the lamp."],
+            links=[
+                ((48, 530, 100, 545), "/Dest [%(page 1)d 0 R /XYZ 60 400 null]"),
+                ((48, 500, 100, 515), "/Dest [%(page 1)d 0 R /Fit]"),
+                (
+                    (48, 470, 200, 500),
+                    "/QuadPoints [150 500 200 500 150 488 200 488 48 482 90 482 48 470 90 470]"
+                    " /A << /S /URI /URI (https://lamps.example/?a=1&b=2) >>",
+                ),
+                (
+                    (48, 440, 100, 455),
+                    "/A << /S /URI /URI (javascript:alert\\(1\\)) >>",
+                ),
+                ((48, 410, 100, 425), "/A << /S /Launch /F (lamp.exe) >>"),
+            ],
+        ),
+        PdfPage(["The lamp."], crop=(20, 70, 320, 570)),
+    ]
+    out = _make(tmp_path, build_pdf(pages))
+    body = html.fromstring(_read(out, "v3/page-0001.xhtml"))
+    assert [dict(a.attrib) for a in body.iter("a")] == [
+        {
+            "href": "page-0002.xhtml",
+            "data-at": "480 500 520 150",
+            "data-to": "400 1700",
+        },
+        {"href": "page-0002.xhtml", "data-at": "480 800 520 150"},
+        {
+            "href": "https://lamps.example/?a=1&b=2",
+            "data-at": "1500 950 500 120;480 1130 420 120",
+        },
+    ]
+    # They come after the text, and add nothing to it.
+    assert [el.tag for el in body.find("body")] == ["p", "a", "a", "a"]
+    assert body.find("body").text_content().split() == ["See", "the", "lamp."]
+
+
+def test_a_link_to_a_page_that_is_turned(tmp_path):
+    to = "/Dest [%(page 1)d 0 R /XYZ 100 200 null]"
+    pages = [
+        PdfPage(["See the lamp."], links=[((48, 530, 100, 545), to)]),
+        PdfPage(["The lamp."], rotate=90),
+    ]
+    out = _make(tmp_path, build_pdf(pages))
+    (link,) = html.fromstring(_read(out, "v3/page-0001.xhtml")).iter("a")
+    # (A point above the bottom is one further from the left.)
+    assert link.get("data-to") == "1990 1000"

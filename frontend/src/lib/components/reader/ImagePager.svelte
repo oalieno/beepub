@@ -47,7 +47,7 @@
     type PageMark,
     type Side,
   } from "#lib/reader/page-marks.ts";
-  import { around } from "#lib/reader/page-text.ts";
+  import { around, type Link } from "#lib/reader/page-text.ts";
   import {
     PageNotWanted,
     pageNumber,
@@ -224,6 +224,8 @@
   // turn a page here.
   let peekReturn: { page: number; percentage: number } | null = null;
   let peekSaveHold = false;
+  /** Bumped by every move. */
+  let visits = 0;
   // Position bridged from an e-reader (kosync), newer than the stored CFI.
   let kosyncMarker: {
     percentage: number;
@@ -329,6 +331,7 @@
    *  does not. */
   function goToPage(index: number, reason: "user" | "restore" | "visit") {
     if (!total) return;
+    visits++;
     const clamped = Math.min(total - 1, Math.max(0, index));
     // A pair opens on its first page in reading order so the spread it
     // belongs to is stable across resizes.
@@ -444,6 +447,25 @@
     userNavigated = true;
     goToPage(index, "visit");
     await reveal(hl.cfi_range);
+  }
+
+  /** Go where a link leads. Within the book that is a visit too: a note
+   *  or a figure is looked at, and then one reads on. */
+  async function follow(link: Link) {
+    if (link.url) {
+      addressToOpen = link.url;
+      return;
+    }
+    if (!words || !pages[link.page]) return;
+    if (!peekSaveHold) startPeek(pageIndex, percentage);
+    userNavigated = true;
+    goToPage(link.page, "visit");
+    const visit = visits;
+    const line = await words.lineOf(link);
+    // (Gone elsewhere since.)
+    if (!line || visit !== visits) return;
+    words.flash(line);
+    await reveal(line);
   }
 
   export async function removeHighlight(hl: HighlightOut) {
@@ -822,11 +844,19 @@
   // The release opened a menu: the click a browser makes of it, which may
   // land on that menu, is not wanted.
   let swallowClick = false;
+  /** A link out of the book, opened by the click that follows the tap: iOS
+   *  opens nothing on the touch itself. */
+  let addressToOpen: string | null = null;
+  function openAddress() {
+    if (addressToOpen) window.open(addressToOpen, "_blank", "noopener");
+    addressToOpen = null;
+  }
   /** What the mouse is over. */
   let over = $state<"text" | "pointer" | null>(null);
 
   function beginPress(e: PointerEvent) {
     swallowClick = false;
+    addressToOpen = null;
     dropPress();
     if (!words || curlBusy || !e.isPrimary) return;
     const under = pageUnder(e);
@@ -900,7 +930,7 @@
 
   /** What a tap means to the text comes before anything else it could
    *  mean: it closes an open menu, opens the one of the highlight it is
-   *  on, and the second of two clicks selects the word. */
+   *  on, follows a link, and the second of two clicks selects the word. */
   function tapText(e: PointerEvent): boolean {
     if (!words) return false;
     if (menu) {
@@ -915,6 +945,12 @@
     if (words.openHighlight(index, point, slack / 2)) {
       swallowClick = true;
       lastTap = null;
+      return true;
+    }
+    const link = words.linkAt(index, point, slack);
+    if (link) {
+      lastTap = null;
+      void follow(link);
       return true;
     }
     if (
@@ -933,7 +969,9 @@
     if (!words || e.pointerType !== "mouse" || e.buttons) return;
     const under = curlBusy ? null : pageUnder(e);
     over =
-      under && words.isHighlight(under.index, under.point)
+      under &&
+      (words.isHighlight(under.index, under.point) ||
+        words.linkAt(under.index, under.point, 0))
         ? "pointer"
         : under && words.isText(under.index, under.point, under.slack)
           ? "text"
@@ -2368,9 +2406,10 @@
 
 <svelte:window onkeydown={handleKey} oncopy={handleCopyKey} />
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
+<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
 <div
   bind:this={container}
+  onclick={openAddress}
   class="relative isolate h-full w-full select-none overflow-hidden {darkMode
     ? 'bg-ink-900'
     : 'bg-white'}"

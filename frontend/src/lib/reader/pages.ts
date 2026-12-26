@@ -148,9 +148,8 @@ export async function pdfPages(
     picture: false,
     cfi: pageCfi(book, index),
   }));
-  const text = beside("text.json");
-  const hasText = manifest?.some((item) => item.href === text);
-  return { pdf, pages, text: hasText ? text : null };
+  const text = manifest?.find((item) => /\/text\.json$/.test(item.href))?.href;
+  return { pdf, pages, text: text ?? null };
 }
 
 /**

@@ -37,7 +37,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
 from app import errors
 from app.errors import BookFileError
@@ -51,7 +51,10 @@ MAX_PAGES = 20_000
 PDF_ENTRY = "OEBPS/book.pdf"
 # The archive's comment, at the very end of the file. To be counted up when
 # what is in a page EPUB changes: those made before are then made again.
-_FORMAT = b"BeePub pages 2"
+_FORMAT = b"BeePub pages 3"
+# Where in the archive its documents are. A browser keeps what it was given
+# under a name for a day, so what is made otherwise is named otherwise.
+_DIR = "v3"
 
 _TIME_LIMIT = 300  # seconds; an 889-page book takes a few
 _COVER_SIZE = 1600  # pixels, the longer side
@@ -192,6 +195,18 @@ class Paragraph:
     # an advance: how much further it takes the run. Offsets count UTF-16
     # units; the rest is in tenths of a point.
     at: str
+
+
+@dataclass
+class Link:
+    """A place on the page that leads somewhere when touched."""
+
+    boxes: list[_Box]
+    page: int | None = None  # 0-based
+    # Where on that page, as it is shown.
+    x: float | None = None
+    y: float | None = None
+    url: str | None = None
 
 
 def _joined(lines: list[_Line]) -> Paragraph:
@@ -489,6 +504,7 @@ class _Pdf:
             if exc.err_code == raw.FPDF_ERR_PASSWORD:
                 raise PdfError(errors.PDF_PASSWORD) from exc
             raise PdfError(errors.PDF_INVALID) from exc
+        self._places: dict[int, _Shown] = {}
         if len(self._doc) > MAX_PAGES:
             raise PdfError(errors.PDF_TOO_LONG)
 
@@ -534,27 +550,89 @@ class _Pdf:
             path.append(entry)
         return _reachable(top)
 
-    def page(self, index: int) -> tuple[float, float, list[Paragraph]]:
+    def page(self, index: int) -> tuple[float, float, list[Paragraph], list[Link]]:
         """The page's width and height in points, as it is shown (cropped
-        and turned), and its text. A damaged page is an empty one: the rest
+        and turned), its text and its links. A damaged page is an empty one: the rest
         of the book can still be read."""
         import pypdfium2
 
         size = None
+        texts: list[Paragraph] = []
+        links: list[Link] = []
         try:
             page = self._doc[index]
             size = page.get_size()
+            shown = _Shown(page)
             textpage = page.get_textpage()
-            texts = paragraphs(list(self._lines(textpage, _Shown(page))))
+            texts = paragraphs(list(self._lines(textpage, shown)))
             textpage.close()
+            links = list(self._links(page, shown))
             page.close()
         except pypdfium2.PdfiumError as exc:
             logger.warning("Page %d: %s", index + 1, exc)
-            texts = []
         width, height = size or (0, 0)
         if not (width >= 1 and height >= 1):
             width, height = 612, 792
-        return width, height, texts
+        return width, height, texts, links
+
+    def _links(self, page, shown: _Shown) -> Iterator[Link]:
+        raw = self._raw
+        position, link = ctypes.c_int(0), raw.FPDF_LINK()
+        while raw.FPDFLink_Enumerate(page, position, link):
+            target = self._target(link)
+            if not target:
+                continue
+            quad, rect = raw.FS_QUADPOINTSF(), raw.FS_RECTF()
+            rects = []
+            # (One that goes on in the next line has a part in each.)
+            for i in range(raw.FPDFLink_CountQuadPoints(link)):
+                if raw.FPDFLink_GetQuadPoints(link, i, quad):
+                    xs = (quad.x1, quad.x2, quad.x3, quad.x4)
+                    ys = (quad.y1, quad.y2, quad.y3, quad.y4)
+                    rects.append(raw.FS_RECTF(min(xs), max(ys), max(xs), min(ys)))
+            if not rects and raw.FPDFLink_GetAnnotRect(link, rect):
+                rects.append(rect)
+            target.boxes = [box for box in map(shown.box, rects) if box]
+            if target.boxes:
+                yield target
+
+    def _target(self, link) -> Link | None:
+        raw = self._raw
+        dest = raw.FPDFLink_GetDest(self._doc, link)
+        action = None if dest else raw.FPDFLink_GetAction(link)
+        if action:
+            kind = raw.FPDFAction_GetType(action)
+            if kind == raw.PDFACTION_URI:
+                size = raw.FPDFAction_GetURIPath(self._doc, action, None, 0)
+                buffer = ctypes.create_string_buffer(size)
+                raw.FPDFAction_GetURIPath(self._doc, action, buffer, size)
+                url = clean(buffer.value.decode("utf-8", "replace"))
+                # (Nothing a page may not open: no script, no file.)
+                if re.match(r"(https?://|mailto:)\S+$", url, re.I):
+                    return Link([], url=url)
+            elif kind == raw.PDFACTION_GOTO:
+                dest = raw.FPDFAction_GetDest(self._doc, action)
+        if not dest:
+            return None
+        index = raw.FPDFDest_GetDestPageIndex(self._doc, dest)
+        if not 0 <= index < len(self):
+            return None
+        has_x, has_y, has_zoom = (ctypes.c_int() for _ in range(3))
+        x, y, zoom = (ctypes.c_float() for _ in range(3))
+        raw.FPDFDest_GetLocationInPage(dest, has_x, has_y, has_zoom, x, y, zoom)
+        if not has_y.value:
+            return Link([], page=index)
+        left = x.value if has_x.value else 0
+        box = self._shown(index).box(raw.FS_RECTF(left, y.value, left + 1, y.value - 1))
+        return Link([], page=index, x=box[0], y=box[1]) if box else None
+
+    def _shown(self, index: int) -> _Shown:
+        """(Kept: the notes of a chapter all lead to a few pages.)"""
+        if index not in self._places:
+            page = self._doc[index]
+            self._places[index] = _Shown(page)
+            page.close()
+        return self._places[index]
 
     def _lines(self, textpage, shown: _Shown) -> Iterator[_Line]:
         raw = self._raw
@@ -709,6 +787,20 @@ def _document(lang: str, title: str, head: str, body: str) -> str:
     )
 
 
+def _anchor(link: Link) -> str:
+    """A link as an element without text: ``data-at`` is its boxes, and
+    ``data-to`` where on the page it leads to, all in tenths of a point."""
+    at = ";".join(
+        f"{x * 10:.0f} {y * 10:.0f} {(right - x) * 10:.0f} {(bottom - y) * 10:.0f}"
+        for x, y, right, bottom in link.boxes
+    )
+    to = ""
+    if link.x is not None and link.y is not None:
+        to = f' data-to="{link.x * 10:.0f} {link.y * 10:.0f}"'
+    href = link.url or _page_name(link.page or 0)
+    return f'<a href={quoteattr(href)} data-at="{at}"{to}></a>\n'
+
+
 def _nav_list(entries: list[_Entry]) -> str:
     items = []
     for entry in entries:
@@ -735,7 +827,7 @@ def convert(pdf_path: str, out_path: str, title_hint: str) -> None:
         epub.writestr("mimetype", "application/epub+zip", zipfile.ZIP_STORED)
         epub.writestr("META-INF/container.xml", _CONTAINER)
         for index, chapter in enumerate(chapters):
-            width, height, texts = pdf.page(index)
+            width, height, texts, links = pdf.page(index)
             sizes.append([round(width, 2), round(height, 2)])
             words.append([p.text for p in texts])
             if not isbn and (
@@ -747,17 +839,21 @@ def convert(pdf_path: str, out_path: str, title_hint: str) -> None:
                 f'width={round(width)}, height={round(height)}"/>\n'
             )
             body = "".join(f'<p data-at="{p.at}">{escape(p.text)}</p>\n' for p in texts)
+            # (After the text, whose places are counted from the first.)
+            body += "".join(map(_anchor, links))
             epub.writestr(
-                f"OEBPS/{_page_name(index)}", _document(lang, chapter, viewport, body)
+                f"OEBPS/{_DIR}/{_page_name(index)}",
+                _document(lang, chapter, viewport, body),
             )
         epub.writestr("OEBPS/pages.json", json.dumps({"pages": sizes}))
         has_text = any(any(page) for page in words)
         if has_text:
             epub.writestr(
-                "OEBPS/text.json", json.dumps({"pages": words}, ensure_ascii=False)
+                f"OEBPS/{_DIR}/text.json",
+                json.dumps({"pages": words}, ensure_ascii=False),
             )
         toc = f'<nav epub:type="toc" id="toc">\n{_nav_list(outline or [_Entry(title, 0)])}</nav>\n'
-        epub.writestr("OEBPS/toc.xhtml", _document(lang, title, "", toc))
+        epub.writestr(f"OEBPS/{_DIR}/toc.xhtml", _document(lang, title, "", toc))
         cover = pdf.cover()
         if cover:
             epub.writestr("OEBPS/cover.jpg", cover, zipfile.ZIP_STORED)
@@ -801,13 +897,13 @@ def _package(
         '<meta property="rendition:spread">auto</meta>',
     ]
     manifest = [
-        '<item id="nav" href="toc.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
+        f'<item id="nav" href="{_DIR}/toc.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
         '<item id="pdf" href="book.pdf" media-type="application/pdf"/>',
         '<item id="pages" href="pages.json" media-type="application/json"/>',
     ]
     if text:
         manifest.append(
-            '<item id="text" href="text.json" media-type="application/json"/>'
+            f'<item id="text" href="{_DIR}/text.json" media-type="application/json"/>'
         )
     if cover:
         metadata.append('<meta name="cover" content="cover-image"/>')
@@ -815,7 +911,7 @@ def _package(
             '<item id="cover-image" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>'
         )
     manifest += [
-        f'<item id="p{i + 1:04d}" href="{_page_name(i)}" media-type="application/xhtml+xml"/>'
+        f'<item id="p{i + 1:04d}" href="{_DIR}/{_page_name(i)}" media-type="application/xhtml+xml"/>'
         for i in range(pages)
     ]
     spine = [f'<itemref idref="p{i + 1:04d}"/>' for i in range(pages)]

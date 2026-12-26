@@ -17,6 +17,7 @@ import {
   around,
   PageText,
   type Box,
+  type Link,
   type Piece,
 } from "#lib/reader/page-text.ts";
 import { cfiFromRange } from "#lib/reader/tcy.ts";
@@ -217,6 +218,18 @@ export class PdfText {
       () => this.#marks.delete(FLASH_KEY),
       FLASH_MS,
     );
+  }
+
+  // ---------------------------------------------------------------- links
+
+  linkAt(page: number, point: Point, slack: number): Link | null {
+    return this.#texts.get(page)?.linkAt(point, slack) ?? null;
+  }
+
+  /** The line a link leads to, as a CFI. */
+  async lineOf({ page, to }: Link): Promise<string | null> {
+    const line = to && (await this.page(page))?.lineFrom(to);
+    return line ? this.#cfiOf(page, cfiFromRange(line)) : null;
   }
 
   // ------------------------------------------------------------ selection

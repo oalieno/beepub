@@ -71,7 +71,7 @@ async def test_the_reader_reads_its_pages_and_parts_of_the_file(admin_client, bo
     content = f"/api/books/{book['id']}/content/OEBPS"
     pages = await admin_client.get(f"{content}/pages.json")
     assert pages.json() == {"pages": [[420, 595], [595, 420], [420, 595]]}
-    nav = await admin_client.get(f"{content}/toc.xhtml")
+    nav = await admin_client.get(f"{content}/v3/toc.xhtml")
     assert "Winter" in nav.text
 
     # (Not the file itself, but a copy laid out for this.)
@@ -103,9 +103,9 @@ async def test_what_is_in_it_is_asked_for_each_time(admin_client, book):
     )
     assert again.status_code == 304
     assert again.headers["cache-control"] == "private, no-cache"
-    page = await admin_client.get(f"{content}/page-0001.xhtml")
+    page = await admin_client.get(f"{content}/v3/page-0001.xhtml")
     assert "max-age=86400" in page.headers["cache-control"]
-    text = await admin_client.get(f"{content}/text.json")
+    text = await admin_client.get(f"{content}/v3/text.json")
     assert text.json()["pages"][1] == ["Nobody came that winter."]
 
 
@@ -120,11 +120,16 @@ async def test_the_pages_of_an_earlier_version_are_made_again(admin_client, book
     # (A copy for a device waits for it.)
     copy = await admin_client.get(f"/api/books/{book['id']}/offline")
     with zipfile.ZipFile(io.BytesIO(copy.content)) as epub:
-        assert "OEBPS/text.json" in epub.namelist()
+        assert "OEBPS/v3/text.json" in epub.namelist()
     answers = await asyncio.gather(
         *[
             admin_client.get(f"{content}/{name}")
-            for name in ("content.opf", "pages.json", "text.json", "page-0002.xhtml")
+            for name in (
+                "content.opf",
+                "pages.json",
+                "v3/text.json",
+                "v3/page-0002.xhtml",
+            )
         ]
     )
     assert [answer.status_code for answer in answers] == [200] * 4
@@ -201,7 +206,7 @@ async def test_the_copy_for_a_device_has_the_pdf_inside(admin_client, book):
         assert epub.read("OEBPS/book.pdf") == PDF
         assert epub.getinfo("OEBPS/book.pdf").compress_type == zipfile.ZIP_STORED
         assert epub.namelist()[0] == "mimetype"
-        assert "OEBPS/page-0003.xhtml" in epub.namelist()
+        assert "OEBPS/v3/page-0003.xhtml" in epub.namelist()
     # The file beside the book is as it was, and nothing is left over.
     pages = os.path.join(settings.books_dir, f"{book['id']}.pages.epub")
     with zipfile.ZipFile(pages) as epub:

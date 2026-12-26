@@ -25,6 +25,16 @@ export interface Piece extends Box {
   vertical: boolean;
 }
 
+/** What leads somewhere when touched: to a page of the book, or out of it. */
+export interface Link {
+  boxes: Box[];
+  /** Its address on the web; null when it leads to a page. */
+  url: string | null;
+  /** The page's index, and the point on it that is meant, if one is. */
+  page: number;
+  to: Point | null;
+}
+
 /** A place between two characters of a paragraph, as a Range has it. */
 export interface TextPlace {
   node: Text;
@@ -66,6 +76,8 @@ const UNIT = 10;
 const LEADING = 0.35;
 /** A place beside a block is further from it than one above or below. */
 const BESIDE = 2;
+/** How far below the point a link leads to its line may be. */
+const LINK_REACH = 40;
 
 const isVertical = (line: Line) => line.way === "d" || line.way === "u";
 
@@ -95,6 +107,25 @@ export function readLines(node: Text, at: string): Line[] {
     };
     return [{ node, start, ends, box, way }];
   });
+}
+
+function readLink(a: Element): Link[] {
+  const numbers = (text: string | null) =>
+    (text ?? "")
+      .trim()
+      .split(/\s+/)
+      .map((n) => Number(n) / UNIT);
+  const boxes = (a.getAttribute("data-at") ?? "")
+    .split(";")
+    .map(numbers)
+    .filter((box) => box.length === 4 && box.every(Number.isFinite))
+    .map(([x, y, width, height]) => ({ x, y, width, height }));
+  const href = a.getAttribute("href") ?? "";
+  const url = /^(https?|mailto):/i.test(href) ? href : null;
+  const page = Number(/^page-(\d+)\.xhtml$/.exec(href)?.[1]) - 1;
+  if (!boxes.length || (!url && !(page >= 0))) return [];
+  const [x, y] = numbers(a.getAttribute("data-to"));
+  return [{ boxes, url, page, to: Number.isFinite(y) ? { x, y } : null }];
 }
 
 /** How far along a line a point is. */
@@ -194,6 +225,7 @@ export class PageText {
   readonly doc: Document;
   #lines: Line[];
   #blocks: Block[] | null = null;
+  #links: Link[];
 
   constructor(doc: Document) {
     this.doc = doc;
@@ -202,6 +234,42 @@ export class PageText {
       const text = p.firstChild;
       return at && text?.nodeType === 3 ? readLines(text as Text, at) : [];
     });
+    this.#links = Array.from(doc.getElementsByTagName("a")).flatMap(readLink);
+  }
+
+  /** The link at a point, or the nearest within `slack` of it. */
+  linkAt(point: Point, slack = 0): Link | null {
+    let found: Link | null = null;
+    let nearest = Infinity;
+    for (const link of this.#links)
+      for (const box of link.boxes) {
+        const far = Math.hypot(
+          distance(horizontalOf(box), point.x),
+          distance(verticalOf(box), point.y),
+        );
+        if (far <= slack && far < nearest) [found, nearest] = [link, far];
+      }
+    return found;
+  }
+
+  /** The line a link means that leads to a point: the first that begins
+   *  there or a little below, in the column the point is in. */
+  lineFrom({ x, y }: Point): Range | null {
+    let found: Line | null = null;
+    let nearest = Infinity;
+    for (const line of this.#lines) {
+      const { box } = line;
+      const below = box.y + box.height / 2 - y;
+      if (below < 0 || below > LINK_REACH) continue;
+      const far = below + distance(horizontalOf(box), x);
+      if (far < nearest) [found, nearest] = [line, far];
+    }
+    if (!found) return null;
+    const { node, start, ends } = found;
+    return this.range(
+      { node, offset: start },
+      { node, offset: Math.min(start + ends.length, node.data.length) },
+    );
   }
 
   /** The character at a point, unless there is none there or within

@@ -112,7 +112,7 @@ async function cfiOf(
   words: string,
 ): Promise<string> {
   const text = await request.get(
-    `/api/books/${bookId}/content/OEBPS/text.json`,
+    `/api/books/${bookId}/content/OEBPS/v3/text.json`,
   );
   const { pages }: { pages: string[][] } = await text.json();
   const p = pages[index].findIndex((paragraph) => paragraph.includes(words));
@@ -615,6 +615,82 @@ test("a link to a passage brings it on screen on a strip", async ({ page }) => {
   } finally {
     await setPagerSetting(page, "setting-pager-mode", "Single page");
   }
+});
+
+test("links lead to their line, with a way back, or out of the book", async ({
+  page,
+  context,
+}) => {
+  const title = "Harbour Pilot Notes";
+  const bookId = await seedPdf(page.request, title, () =>
+    buildPdf(title, [
+      {
+        text: [
+          { text: "The channel is narrow [7] here.", x: 60, y: 120 },
+          { text: "See https://harbour.example/tides", x: 60, y: 200 },
+        ],
+        links: [
+          { at: [258, 108, 27, 16], to: { page: 2, y: 290 } },
+          { at: [96, 188, 261, 16], to: "https://harbour.example/tides" },
+        ],
+      },
+      { text: [{ text: "Nothing to see.", x: 60, y: 120 }] },
+      {
+        text: [
+          { text: "6. The sixth note.", x: 60, y: 280 },
+          { text: "7. The seventh note.", x: 60, y: 304 },
+        ],
+      },
+    ]),
+  );
+  await resetProgress(page.request, bookId, "epubcfi(/6/2!/4)");
+  await openComic(page, bookId);
+  const { x, y, width } = await picture(page, 0);
+  const scale = width / SIZE[0];
+  const on = (px: number, py: number) =>
+    [x + px * scale, y + py * scale] as const;
+  const pager = page.getByTestId("image-pager");
+  await expect(async () => {
+    await page.mouse.move(...on(30, 300));
+    await page.mouse.move(...on(270, 116));
+    await expect(pager.locator("> div").first()).toHaveCSS("cursor", "pointer");
+  }).toPass();
+
+  await page.mouse.click(...on(270, 116));
+  await expect.poll(async () => (await pagerState(page)).page).toBe(2);
+  // The seventh note is pointed out, and only that.
+  await expect.poll(async () => (await marks(page)).length).toBe(1);
+  const [{ pieces }] = await marks(page);
+  const there = await picture(page, 2);
+  expect(pieces).toHaveLength(1);
+  const middle = (pieces[0].top + pieces[0].bottom) / 2;
+  expect(Math.abs((middle - there.y) / scale - 300)).toBeLessThan(5);
+  await page.getByTestId("ng-peek-return").click();
+  await expect.poll(async () => (await pagerState(page)).page).toBe(0);
+
+  await context.route("https://harbour.example/**", (route) =>
+    route.fulfill({ body: "Tides" }),
+  );
+  const opened = context.waitForEvent("page");
+  await page.mouse.click(...on(200, 196));
+  await expect(await opened).toHaveURL("https://harbour.example/tides");
+  expect((await pagerState(page)).page).toBe(0);
+});
+
+test("the browser does not go by a package it kept", async ({ page }) => {
+  const bookId = await seedPdf(page.request, REGISTER, register);
+  await page.addInitScript(() => {
+    const ask = window.fetch;
+    const asked: unknown[] = ((window as any).packagesAsked = []);
+    window.fetch = (input, init) => {
+      if (String(input).endsWith(".opf")) asked.push(init?.cache);
+      return ask(input, init);
+    };
+  });
+  await openComic(page, bookId);
+  expect(await page.evaluate(() => (window as any).packagesAsked)).toEqual([
+    "no-cache",
+  ]);
 });
 
 test("a search finds words by page, and points them out", async ({ page }) => {

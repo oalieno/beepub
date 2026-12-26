@@ -27,6 +27,12 @@ export interface PdfPage {
   /** The page's drawing, in PDF's own operators. */
   draw?: string;
   text?: PdfText[];
+  /** Links: a rectangle measured as the text is, and the page (and how far
+   *  down it) or the address it leads to. */
+  links?: {
+    at: [x: number, y: number, width: number, height: number];
+    to: { page: number; y: number } | string;
+  }[];
   /** Bytes of noise drawn as a picture in a corner of the page: weight. */
   noise?: number;
 }
@@ -79,15 +85,34 @@ export function buildPdf(
       draw += "\nq 40 0 0 40 0 0 cm /Noise Do Q";
     }
     const content = add(stream("", Buffer.from(draw)));
+    // (The pages have no numbers yet: put in below.)
+    const links = (page.links ?? []).map(({ at: [x, y, w, h], to }) =>
+      add(
+        `<< /Type /Annot /Subtype /Link /Border [0 0 0] ` +
+          `/Rect [${x} ${height - y - h} ${x + w} ${height - y}] ` +
+          (typeof to === "string"
+            ? `/A << /S /URI /URI (${to}) >> >>`
+            : `/Dest [@${to.page} 0 R /XYZ 0 ${(pages[to.page].size?.[1] ?? 595) - to.y} null] >>`),
+      ),
+    );
     kids.push(
       add(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}]` +
           (page.crop ? ` /CropBox [${page.crop.join(" ")}]` : "") +
           (page.rotate ? ` /Rotate ${page.rotate}` : "") +
+          (links.length
+            ? ` /Annots [${links.map((n) => `${n} 0 R`).join(" ")}]`
+            : "") +
           ` /Contents ${content} 0 R /Resources << ${resources} >> >>`,
       ),
     );
   }
+  objects.forEach((body, i) => {
+    if (body.includes("/Subtype /Link"))
+      objects[i] = Buffer.from(
+        String(body).replace(/@(\d+)/, (_, n) => String(kids[Number(n)])),
+      );
+  });
   objects[1] = Buffer.from(
     `<< /Type /Pages /Count ${kids.length} /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] >>`,
   );

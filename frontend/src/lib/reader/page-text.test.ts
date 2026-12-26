@@ -76,13 +76,25 @@ class FakeRange {
 }
 
 function page(...paragraphs: { text: string; at?: string }[]): PageText {
+  return linked([], ...paragraphs);
+}
+
+/** A page with links, each given by its attributes. */
+function linked(
+  links: Record<string, string>[],
+  ...paragraphs: { text: string; at?: string }[]
+): PageText {
   const texts = paragraphs.map(({ text }, i) => new FakeText(text, i));
   return new PageText({
-    getElementsByTagName: () =>
-      paragraphs.map(({ at }, i) => ({
-        firstChild: texts[i],
-        getAttribute: () => at ?? null,
-      })),
+    getElementsByTagName: (name: string) =>
+      name === "a"
+        ? links.map((link) => ({
+            getAttribute: (key: string) => link[key] ?? null,
+          }))
+        : paragraphs.map(({ at }, i) => ({
+            firstChild: texts[i],
+            getAttribute: () => at ?? null,
+          })),
     createRange: () => new FakeRange(texts),
   } as unknown as Document);
 }
@@ -343,5 +355,46 @@ describe("the text around a range", () => {
       prefix: "The ",
       suffix: " waits, then flies.",
     });
+  });
+});
+
+describe("links", () => {
+  const text = linked(
+    [
+      {
+        href: "page-0092.xhtml",
+        "data-at": "100 200 50 120;600 200 50 120",
+        "data-to": "480 1000",
+      },
+      { href: "https://lamps.example/", "data-at": "200 200 50 120" },
+      { href: "page-0007.xhtml", "data-at": "100 900 50 120" },
+      { href: "javascript:alert(1)", "data-at": "300 200 50 120" },
+      { href: "page-0001.xhtml", "data-at": "300 300 50" },
+    ],
+    { text: "Above", at: run(0, [48, 80], 5) },
+    { text: "7. The lamp", at: run(0, [48, 102], 11) },
+    { text: "Beside", at: run(0, [300, 101], 6) },
+  );
+
+  it("are found by any of their parts, the nearest first", () => {
+    const first = text.linkAt({ x: 12, y: 25 })!;
+    expect(first).toMatchObject({ page: 91, url: null, to: { x: 48, y: 100 } });
+    expect(text.linkAt({ x: 62, y: 25 })).toBe(first);
+    expect(text.linkAt({ x: 17, y: 25 }, 5)).toBe(first);
+    expect(text.linkAt({ x: 19, y: 25 }, 5)?.url).toBe(
+      "https://lamps.example/",
+    );
+    expect(text.linkAt({ x: 12, y: 95 })).toMatchObject({ page: 6, to: null });
+  });
+
+  it("are none where there is none, or where it is not one to follow", () => {
+    expect(text.linkAt({ x: 12, y: 60 }, 5)).toBeNull();
+    expect(text.linkAt({ x: 32, y: 25 }, 2)).toBeNull();
+  });
+
+  it("mean the line that begins at the point they lead to", () => {
+    expect(String(text.lineFrom({ x: 48, y: 100 }))).toBe("7. The lamp");
+    expect(String(text.lineFrom({ x: 300, y: 100 }))).toBe("Beside");
+    expect(text.lineFrom({ x: 48, y: 200 })).toBeNull();
   });
 });
