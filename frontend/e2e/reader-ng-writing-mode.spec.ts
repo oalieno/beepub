@@ -695,6 +695,90 @@ test.describe("writing direction", () => {
     }
   });
 
+  test("a direction chosen while the scroll strip is still being built is the one it runs in", async ({
+    page,
+  }) => {
+    const bookId = await seedFixture(page.request, HORIZONTAL_BOOK);
+    await resetProgress(page.request, bookId);
+    await openBook(page, bookId, { turn: "fade" }, HORIZONTAL_BOOK);
+    const strip = () =>
+      page.evaluate(() => {
+        const core = window.__beepubReaderNG.core;
+        return {
+          vertical: core.strip?.vertical ?? null,
+          chapters: Array.from(
+            new Set(
+              (core.getContents() as { doc: Document }[]).map(
+                ({ doc }) => getComputedStyle(doc.body).writingMode,
+              ),
+            ),
+          ),
+          mounted: core.getContents().length as number,
+        };
+      });
+    // On a phone the first chapter waits a second or more for its fonts
+    // and pictures before it is shown, its direction already read. The
+    // choice is made at that very moment: right after the chapter loads.
+    const choose = async (mode: Mode, by: Mode | "Scroll") => {
+      await openSheet(page);
+      await page.evaluate(
+        ([mode, by]) => {
+          const button = (name: string) =>
+            Array.from(document.querySelectorAll("button")).find(
+              (b) => b.textContent?.trim() === name,
+            )!;
+          const w = window as unknown as { __during?: boolean };
+          delete w.__during;
+          const watch = new MutationObserver((records) => {
+            for (const { addedNodes } of records)
+              for (const node of Array.from(addedNodes)) {
+                const frame =
+                  node instanceof Element && node.querySelector("iframe");
+                if (!frame) continue;
+                watch.disconnect();
+                frame.addEventListener("load", () => {
+                  w.__during =
+                    window.__beepubReaderNG.core.strip.pinnedIndex == null;
+                  button(mode).click();
+                });
+              }
+          });
+          watch.observe(document.body, { childList: true, subtree: true });
+          button(by).click();
+        },
+        [mode, by],
+      );
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => (window as unknown as { __during?: boolean }).__during,
+          ),
+        )
+        .toBeDefined();
+      await closeSheet(page);
+    };
+    const runsVertically = async () => {
+      const vertical = { vertical: true, chapters: ["vertical-rl"] };
+      await expect.poll(strip).toMatchObject(vertical);
+      // So do the chapters that join it.
+      await page.evaluate(() =>
+        window.__beepubReaderNG.core.goTo({ index: 0, fraction: 0.98 }),
+      );
+      await expect.poll(async () => (await strip()).mounted).toBeGreaterThan(1);
+      expect(await strip()).toMatchObject(vertical);
+    };
+    await choose("Vertical", "Scroll");
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __during?: boolean }).__during,
+      ),
+    ).toBe(true);
+    await runsVertically();
+    // And chosen again before the strip has turned.
+    await choose("Vertical", "Horizontal");
+    await runsVertically();
+  });
+
   test("a book that is not CJK has no writing direction row", async ({
     page,
   }) => {

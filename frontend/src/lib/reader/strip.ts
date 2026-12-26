@@ -436,7 +436,14 @@ export class ScrollStrip {
     }
     this.#kept = null;
     this.#line = null;
-    const chapter = await this.#build(target.index, generation, true);
+    let chapter = await this.#build(target.index, generation, true);
+    // The styles changed while it was waiting for its pictures and fonts
+    // (the reader chose another writing direction, say): the strip would
+    // run the old way under chapters set the new way. Built again.
+    while (chapter && this.#dress(chapter)) {
+      this.#discard(chapter);
+      chapter = await this.#build(target.index, generation, true);
+    }
     if (!chapter) return;
     this.#stopGlide();
     for (const old of this.#chapters) this.#discard(old);
@@ -754,6 +761,20 @@ html body svg[viewBox] {
     return chapter;
   }
 
+  /** Give a chapter the styles in force now. False when it had them. */
+  #dress(chapter: Chapter): boolean {
+    const styles = this.#o.styles();
+    const [before, after] = Array.isArray(styles) ? styles : ["", styles];
+    const wanted = [before, after, this.#layoutCss(chapter.vertical)];
+    let changed = false;
+    chapter.styles.forEach((style, i) => {
+      if (style.textContent === wanted[i]) return;
+      style.textContent = wanted[i];
+      changed = true;
+    });
+    return changed;
+  }
+
   #discard(chapter: Chapter) {
     chapter.observer.disconnect();
     this.#o.ongone({ doc: chapter.doc, index: chapter.index });
@@ -897,6 +918,8 @@ html body svg[viewBox] {
           this.#discard(chapter);
           return false;
         }
+        // (Settings changed since it was begun: the others have them.)
+        if (this.#dress(chapter)) chapter.measure();
         if (dir > 0) mounted.push(chapter);
         else mounted.unshift(chapter);
         this.#layout();
@@ -1240,15 +1263,7 @@ html body svg[viewBox] {
   /** Style and measure every chapter again, lay them out from the one
    *  the line is in, and put the line back. */
   #relay(line: Line) {
-    const styles = this.#o.styles();
-    const [before, after] = Array.isArray(styles) ? styles : ["", styles];
-    for (const chapter of this.#chapters) {
-      const [first, last, layout] = chapter.styles;
-      if (first.textContent !== before) first.textContent = before;
-      if (last.textContent !== after) last.textContent = after;
-      const css = this.#layoutCss(chapter.vertical);
-      if (layout.textContent !== css) layout.textContent = css;
-    }
+    for (const chapter of this.#chapters) this.#dress(chapter);
     for (const chapter of this.#chapters) {
       chapter.measure();
       chapter.overlayer?.redraw();
