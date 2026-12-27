@@ -4,6 +4,8 @@ clue."""
 
 import asyncio
 
+import pytest
+
 from app.plugins.metadata.base import (
     MIN_CONFIDENCE,
     BookQuery,
@@ -13,6 +15,12 @@ from app.plugins.metadata.base import (
     SearchCandidate,
     title_confidence,
 )
+from app.plugins.metadata.books_tw import BooksTwPlugin
+from app.plugins.metadata.goodreads import GoodreadsPlugin
+from app.plugins.metadata.kingstone import KingstonePlugin
+from app.plugins.metadata.pubu import PubuPlugin
+from app.plugins.metadata.readmoo import ReadmooPlugin
+from tests.timing import SIZE, in_time
 
 
 class FakePlugin(MetadataPlugin):
@@ -229,3 +237,46 @@ def test_candidates_default_to_empty_without_search():
 
     plugin = SingleShot({})
     assert asyncio.run(plugin.candidates(BookQuery(title="x"))) == []
+
+
+def _searches(title: str) -> list[list[str]]:
+    """What each plugin that takes brackets off a title searches for."""
+    return [
+        *(
+            p._build_queries(title)
+            for p in (BooksTwPlugin, KingstonePlugin, PubuPlugin)
+        ),
+        *(p._build_queries(title, []) for p in (GoodreadsPlugin, ReadmooPlugin)),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("title", "plain"),
+    [
+        ("海霧（增訂版）", "海霧"),
+        ("【限量】海霧 (上) [珍藏] 續", "海霧 續"),
+        ("海霧（上)（下", "海霧（下"),
+        ("海霧 （上【限】（下", "海霧 （上（下"),
+        ("（【）海霧】", "海霧】"),
+        ("海霧(上\n) 續", "海霧 續"),
+    ],
+)
+def test_a_title_is_also_searched_for_without_its_brackets(title, plain):
+    assert (
+        _searches(title)
+        == [[title, plain]] * 3 + [[" ".join(title.split()), plain]] * 2
+    )
+
+
+def test_store_decorations_do_not_count():
+    assert title_confidence("海霧", "【暢銷紀念版】海霧【附書籤】") == 100
+    assert title_confidence("海霧【", "海霧【") == 100
+
+
+@pytest.mark.parametrize("bracket", ["(", "（", "[", "【", "(】"])
+def test_a_title_of_brackets(bracket):
+    # (A title comes from a book file, and is as long as that says.)
+    title = bracket * (5 * SIZE)
+    with in_time():
+        assert _searches(title)
+        assert title_confidence(title, "海霧") < MIN_CONFIDENCE

@@ -35,8 +35,10 @@ MAX_CLIENT_SECONDS = 60
 MIN_CONFIDENCE = 60
 
 # Store listing decorations (edition markers, bundled extras): not title
-# content on either side of a comparison.
-_TITLE_DECORATIONS_RE = re.compile(r"【[^】]*】")
+# content on either side of a comparison. (Or, as group 1, a bracket that is
+# never closed, with all after it: looked at once, and not again from every
+# such bracket. Titles come from book files, and can be of any length.)
+_TITLE_DECORATIONS_RE = re.compile(r"【[^】]*】|(【.*)", re.DOTALL)
 _SUBTITLE_SPLIT_RE = re.compile(r"[：:]")
 _AUTHOR_NOISE_RE = re.compile(r"[\s·・．.‧,，]+")
 _CJK_RE = re.compile(r"[぀-ヿ㐀-䶿一-鿿豈-﫿]")
@@ -49,7 +51,8 @@ def _title_views(title: str) -> tuple[str, str, str | None]:
     The main/subtitle split is on the first colon; no colon means no
     subtitle view."""
     full = unicodedata.normalize("NFKC", title)
-    full = re.sub(r"\s+", " ", _TITLE_DECORATIONS_RE.sub(" ", full)).strip().lower()
+    full = _TITLE_DECORATIONS_RE.sub(lambda m: m[1] or " ", full)
+    full = re.sub(r"\s+", " ", full).strip().lower()
     parts = _SUBTITLE_SPLIT_RE.split(full, maxsplit=1)
     main = parts[0].strip()
     subtitle = parts[1].strip() if len(parts) > 1 else ""

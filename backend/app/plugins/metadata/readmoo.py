@@ -56,8 +56,11 @@ class ReadmooPlugin(MetadataPlugin):
     @staticmethod
     def _build_queries(title: str, authors: list[str]) -> list[str]:
         first_author = " ".join(authors[:1]).strip()
-        normalized_title = re.sub(r"[（(][^）)]*[）)]", "", title)
-        normalized_title = re.sub(r"[【\[][^】\]]*[】\]]", "", normalized_title)
+        # (As base._TITLE_DECORATIONS_RE: one that is never closed is kept.)
+        normalized_title = re.sub(r"(?s)[（(][^）)]*[）)]|([（(].*)", r"\1", title)
+        normalized_title = re.sub(
+            r"(?s)[【\[][^】\]]*[】\]]|([【\[].*)", r"\1", normalized_title
+        )
         normalized_title = " ".join(normalized_title.split()).strip()
 
         candidates = [

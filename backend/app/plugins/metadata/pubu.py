@@ -74,8 +74,9 @@ class PubuPlugin(MetadataPlugin):
 
     @staticmethod
     def _build_queries(title: str) -> list[str]:
-        normalized = re.sub(r"[（(][^）)]*[）)]", "", title)
-        normalized = re.sub(r"[【\[][^】\]]*[】\]]", "", normalized)
+        # (As base._TITLE_DECORATIONS_RE: one that is never closed is kept.)
+        normalized = re.sub(r"(?s)[（(][^）)]*[）)]|([（(].*)", r"\1", title)
+        normalized = re.sub(r"(?s)[【\[][^】\]]*[】\]]|([【\[].*)", r"\1", normalized)
         normalized = " ".join(normalized.split()).strip()
         queries = [title.strip()]
         if normalized and normalized not in queries:
