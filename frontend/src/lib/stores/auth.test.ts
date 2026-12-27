@@ -19,6 +19,7 @@ vi.mock("#lib/services/network.ts", () => ({
   getIsOnline: () => true,
   reportServerReachable: () => {},
   reportServerUnreachable: () => {},
+  versionMismatch: { set: () => {} },
 }));
 vi.mock("@capacitor/preferences", () => ({
   Preferences: {

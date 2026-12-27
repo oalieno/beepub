@@ -4,6 +4,7 @@
   import { isNative } from "#lib/platform.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { toastStore } from "#lib/stores/toast.ts";
+  import { findMismatch, mismatchHint } from "#lib/services/versions.ts";
   import * as m from "#lib/paraglide/messages.js";
   import { BookOpen, Server, LoaderCircle, ArrowLeft } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -48,6 +49,14 @@
       });
       // 401 is fine — means the server is reachable and responding
       if (res.ok || res.status === 401) {
+        const health = await fetch(`${url}/api/health`, {
+          signal: AbortSignal.timeout(10000),
+        });
+        const mismatch = findMismatch(await health.json().catch(() => null));
+        if (mismatch) {
+          error = mismatchHint(mismatch);
+          return;
+        }
         await authStore.connectTo(url);
         toastStore.success(m.setup_connected());
         goto("/login");

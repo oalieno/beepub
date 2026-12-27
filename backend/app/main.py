@@ -202,11 +202,24 @@ app.mount("/mcp", MCPAuthGate(mcp_endpoint))
 app.add_middleware(MCPPathNormalizer)
 
 
+# The oldest app (its version in the App Store) that works with this
+# server. Raised only when the API changes so that older apps no longer
+# work, which is to be avoided: apps are updated by their users, servers by
+# their owners, and neither waits for the other. The app has the same for
+# servers: MIN_SERVER_VERSION in frontend/src/lib/services/versions.ts.
+MIN_APP_VERSION = "1.0"
+
+
 @app.get("/api/health")
 async def health():
     """The server answers. (Clients use this to tell "offline" from
-    "online" — it stays cheap and says nothing about what is behind it.)"""
-    return {"status": "ok", "version": settings.app_version}
+    "online" — it stays cheap and says nothing about what is behind it —
+    and the app, to tell whether the two versions go together.)"""
+    return {
+        "status": "ok",
+        "version": settings.app_version,
+        "min_app_version": MIN_APP_VERSION,
+    }
 
 
 @app.get("/api/health/ready")

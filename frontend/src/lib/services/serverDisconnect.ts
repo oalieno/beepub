@@ -7,8 +7,8 @@
  * every page grow its own failure state. One surface, so new features
  * can't be offline-broken: offline never renders them.
  *
- * Damping: a dropped device network (airplane mode) is definitive and
- * flips immediately; a bare server failure (NAS restarting, a blip)
+ * Damping: a dropped device network (airplane mode), or a server whose
+ * version does not go with the app's, is definitive and flips immediately; a bare server failure (NAS restarting, a blip)
  * waits DISCONNECT_DELAY_MS before yanking the user off the page they
  * were on. Recovery is always immediate.
  *
@@ -21,7 +21,11 @@ import { derived, readable } from "svelte/store";
 
 import { hasServerUrl, isLocalMode } from "#lib/api/client.ts";
 import { isNative } from "#lib/platform.ts";
-import { isOnline, networkConnected } from "#lib/services/network.ts";
+import {
+  isOnline,
+  networkConnected,
+  versionMismatch,
+} from "#lib/services/network.ts";
 
 const DISCONNECT_DELAY_MS = 10_000;
 
@@ -29,9 +33,9 @@ export const serverDisconnected = readable(false, (set) => {
   if (!isNative() || isLocalMode()) return;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const unsub = derived(
-    [networkConnected, isOnline],
+    [networkConnected, isOnline, versionMismatch],
     (values) => values,
-  ).subscribe(([network, online]) => {
+  ).subscribe(([network, online, mismatch]) => {
     if (timer) {
       clearTimeout(timer);
       timer = null;
@@ -40,7 +44,7 @@ export const serverDisconnected = readable(false, (set) => {
     // with an unreachable server stays disconnected.
     if (online || !hasServerUrl()) {
       set(false);
-    } else if (!network) {
+    } else if (!network || mismatch) {
       set(true);
     } else {
       timer = setTimeout(() => set(true), DISCONNECT_DELAY_MS);

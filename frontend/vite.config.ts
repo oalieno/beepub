@@ -41,6 +41,13 @@ function pdfjsFiles(): Plugin {
   };
 }
 
+/** The app's own version, as the App Store has it. */
+const [, appVersion] =
+  /MARKETING_VERSION = ([\d.]+);/.exec(
+    readFileSync("ios/App/App.xcodeproj/project.pbxproj", "utf8"),
+  ) ?? [];
+if (!appVersion) throw new Error("No MARKETING_VERSION in the Xcode project");
+
 const sha256 = (script: string) =>
   `sha256-${createHash("sha256").update(script).digest("base64")}` as const;
 
@@ -53,6 +60,7 @@ const shellScripts = Array.from(
 );
 
 export default defineConfig({
+  define: { "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion) },
   plugins: [
     pdfjsFiles(),
     paraglideVitePlugin({

@@ -1,5 +1,7 @@
 """Smoke: the real app boots against real Postgres and auth round-trips."""
 
+import re
+
 import pytest
 
 from tests.integration.conftest import ADMIN_CREDENTIALS
@@ -11,6 +13,9 @@ async def test_health(client):
     response = await client.get("/api/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    # What the app compares itself with (frontend/src/lib/services/versions.ts).
+    assert response.json()["version"]
+    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", response.json()["min_app_version"])
 
 
 async def test_first_registered_user_becomes_admin(client):

@@ -3,6 +3,7 @@ import { refreshAll } from "$app/navigation";
 import { isNative } from "#lib/platform.ts";
 import { authApi } from "#lib/api/auth.ts";
 import { apiBase, replacingLogin, setServerUrl } from "#lib/api/client.ts";
+import { versionMismatch } from "#lib/services/network.ts";
 import { getServerUrl, serverOf } from "#lib/auth/connection.ts";
 import {
   clearLogin,
@@ -159,6 +160,8 @@ function createAuthStore() {
         await forgetCachedUser();
       }
       setServerUrl(url);
+      // (/setup has asked this one for its version.)
+      versionMismatch.set(null);
       if (another) await refreshAll(); // (page.data.user, as below)
     },
     logout: async () => {

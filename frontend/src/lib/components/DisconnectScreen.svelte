@@ -1,19 +1,25 @@
 <script lang="ts">
-  import { CloudOff } from "@lucide/svelte";
+  import { CircleArrowUp, CloudOff } from "@lucide/svelte";
   import { switchAppMode } from "#lib/api/client.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { checkServerNow } from "#lib/services/network.ts";
+  import { checkServerNow, versionMismatch } from "#lib/services/network.ts";
+  import { mismatchHint, mismatchTitle } from "#lib/services/versions.ts";
   import { toastStore } from "#lib/stores/toast.ts";
   import * as m from "#lib/paraglide/messages.js";
 
   let checking = $state(false);
+  let title = $derived(
+    $versionMismatch
+      ? mismatchTitle($versionMismatch)
+      : m.error_server_unreachable(),
+  );
 
   async function retry() {
     checking = true;
     try {
       const ok = await checkServerNow();
       if (!ok) {
-        toastStore.error(m.error_server_unreachable());
+        toastStore.error(title);
       }
       // On success isOnline flips and the layout swaps this screen out.
     } finally {
@@ -31,17 +37,29 @@
     <div
       class="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mx-auto mb-4"
     >
-      <CloudOff size={28} class="text-muted-foreground" />
+      {#if $versionMismatch}
+        <CircleArrowUp size={28} class="text-muted-foreground" />
+      {:else}
+        <CloudOff size={28} class="text-muted-foreground" />
+      {/if}
     </div>
-    <h1 class="text-lg font-semibold mb-1">{m.error_server_unreachable()}</h1>
-    <p class="text-sm text-muted-foreground mb-6">{m.disconnect_hint()}</p>
+    <h1 class="text-lg font-semibold mb-1">{title}</h1>
+    <p class="text-sm text-muted-foreground mb-6">
+      {$versionMismatch ? mismatchHint($versionMismatch) : m.disconnect_hint()}
+    </p>
     <div class="space-y-2">
       <Button
         class="w-full rounded-xl h-11"
         disabled={checking}
         onclick={retry}
       >
-        {checking ? m.home_offline_checking() : m.home_offline_retry()}
+        {#if checking}
+          {m.home_offline_checking()}
+        {:else if $versionMismatch}
+          {m.version_check_again()}
+        {:else}
+          {m.home_offline_retry()}
+        {/if}
       </Button>
       <Button
         variant="outline"

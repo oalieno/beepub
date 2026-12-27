@@ -50,6 +50,14 @@ on servers we have no access to, so we cannot reset it for you.
   Local Network.
 - `localhost` means the device itself. Use the server's own address or domain.
 
+### The app says the server or the app needs an update
+
+The app and the server have version numbers of their own, and each works with a
+range of the other's. The message says which of the two is too old and what it
+needs. A server is updated by whoever manages it; see
+[Update](/install/#update). The app is updated in the App Store. Until then,
+downloaded books can be read on the device.
+
 ### Can I use the app without a server?
 
 Yes. Choose **This device** and add books from Files or an OPDS catalog. They
