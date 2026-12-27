@@ -8,6 +8,7 @@
 import { writable, type Readable } from "svelte/store";
 
 import * as m from "#lib/paraglide/messages.js";
+import { blockedMessage } from "#lib/api/errors.ts";
 import {
   addTransfer,
   removeTransfer,
@@ -146,8 +147,10 @@ async function download(
 
 /** A reason worth showing; empty leaves the row at a plain "failed". */
 function failure(err: unknown): string {
-  if (err instanceof OpdsError)
-    return err.kind === "blocked" ? m.catalogs_blocked_error() : "";
+  if (err instanceof OpdsError) {
+    if (err.blocked) return blockedMessage(err.blocked);
+    return err.kind === "outside" ? m.catalogs_outside_error() : "";
+  }
   if ((err as Error)?.name === "InvalidEpubError")
     return m.local_import_invalid();
   return (err as Error)?.message ?? "";

@@ -17,6 +17,7 @@
     Timer,
   } from "@lucide/svelte";
   import { FormSkeleton } from "#lib/components/skeletons/index.ts";
+  import BlockedNotice from "#lib/components/BlockedNotice.svelte";
   import BackButton from "#lib/components/BackButton.svelte";
   import * as m from "#lib/paraglide/messages.js";
 
@@ -230,6 +231,12 @@
                 </div>
               {/if}
             </div>
+
+            {#if job.blocked_sources.length > 0}
+              <div class="mt-3">
+                <BlockedNotice blocked={job.blocked_sources} />
+              </div>
+            {/if}
 
             {#if job.resume_at}
               <div

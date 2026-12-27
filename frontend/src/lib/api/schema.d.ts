@@ -241,6 +241,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Outbound Access */
+        get: operations["get_outbound_access_api_admin_outbound_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/outbound/allowed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Allow Host */
+        post: operations["allow_host_api_admin_outbound_allowed_post"];
+        /** Disallow Host */
+        delete: operations["disallow_host_api_admin_outbound_allowed_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/reports": {
         parameters: {
             query?: never;
@@ -2646,6 +2681,11 @@ export interface components {
             /** Jobs */
             jobs: components["schemas"]["JobStatusOut"][];
         };
+        /** AllowIn */
+        AllowIn: {
+            /** Entry */
+            entry: string;
+        };
         /** ApiTokenCreate */
         ApiTokenCreate: {
             /** Name */
@@ -2698,6 +2738,35 @@ export interface components {
         ApiTokenVerifyOut: {
             /** Username */
             username: string;
+        };
+        /** BlockedHost */
+        BlockedHost: {
+            /** Addresses */
+            addresses: string[];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Host */
+            host: string;
+            reason: components["schemas"]["Reason"];
+            /** Wanted By */
+            wanted_by: components["schemas"]["WantedBy"][];
+        };
+        /**
+         * BlockedSource
+         * @description A source that was not asked: the server may not connect to a host it
+         *     needs.
+         */
+        BlockedSource: {
+            /** Host */
+            host: string;
+            /** Label */
+            label: string;
+            reason: components["schemas"]["Reason"];
+            /** Source */
+            source: string;
         };
         /** Body_login_api_auth_login_post */
         Body_login_api_auth_login_post: {
@@ -3793,6 +3862,11 @@ export interface components {
          */
         IsbnLookupOut: {
             /**
+             * Blocked
+             * @default []
+             */
+            blocked: components["schemas"]["BlockedSource"][];
+            /**
              * Covers
              * @default []
              */
@@ -3844,6 +3918,11 @@ export interface components {
             blocked: number;
             /** Blocked Label */
             blocked_label: string;
+            /**
+             * Blocked Sources
+             * @default []
+             */
+            blocked_sources: components["schemas"]["BlockedSource"][];
             /** Description */
             description: string;
             /** Key */
@@ -4045,6 +4124,11 @@ export interface components {
         /** MetadataSearchOut */
         MetadataSearchOut: {
             /**
+             * Blocked
+             * @default []
+             */
+            blocked: components["schemas"]["BlockedSource"][];
+            /**
              * Candidates
              * @default []
              */
@@ -4095,6 +4179,7 @@ export interface components {
          *     external_metadata plus the Redis health hash and cooldown flag.
          */
         MetadataSourceStats: {
+            blocked?: components["schemas"]["BlockedHost"] | null;
             /**
              * Books Found
              * @default 0
@@ -4152,6 +4237,13 @@ export interface components {
         NotesUpdate: {
             /** Notes */
             notes?: string | null;
+        };
+        /** OutboundAccessOut */
+        OutboundAccessOut: {
+            /** Allowed */
+            allowed: string[];
+            /** Blocked */
+            blocked: components["schemas"]["BlockedHost"][];
         };
         /** PaginatedBooksWithInteraction */
         PaginatedBooksWithInteraction: {
@@ -4325,6 +4417,11 @@ export interface components {
             /** Started At */
             started_at?: string | null;
         };
+        /**
+         * Reason
+         * @enum {string}
+         */
+        Reason: "private" | "never" | "plain";
         /**
          * RecapOut
          * @description Chapter summaries strictly before the reader's current position.
@@ -4711,6 +4808,16 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** WantedBy */
+        WantedBy: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "catalog" | "cover" | "source";
+            /** Name */
+            name?: string | null;
         };
         /** WorkBookBrief */
         WorkBookBrief: {
@@ -5274,6 +5381,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outbound_access_api_admin_outbound_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutboundAccessOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    allow_host_api_admin_outbound_allowed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllowIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutboundAccessOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disallow_host_api_admin_outbound_allowed_delete: {
+        parameters: {
+            query: {
+                entry: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutboundAccessOut"];
                 };
             };
             /** @description Validation Error */

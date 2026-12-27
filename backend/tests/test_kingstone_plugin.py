@@ -86,7 +86,7 @@ class FakeAsyncClient:
 
 
 def test_resolve_isbn_hit_fetches_the_product_page(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     record = asyncio.run(KingstonePlugin().resolve(BookQuery(isbn="9786267835241")))
 
@@ -122,7 +122,7 @@ def test_isbn_resolve_prefers_print_over_ebook_listing(monkeypatch):
                 request=httpx.Request("GET", url),
             )
 
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", EbookFirstClient)
+    monkeypatch.setattr("app.outbound.client", EbookFirstClient)
 
     record = asyncio.run(KingstonePlugin().resolve(BookQuery(isbn="9786267835241")))
 
@@ -131,7 +131,7 @@ def test_isbn_resolve_prefers_print_over_ebook_listing(monkeypatch):
 
 
 def test_resolve_unknown_isbn_returns_none(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     assert (
         asyncio.run(KingstonePlugin().resolve(BookQuery(isbn="9789999999999"))) is None
@@ -139,7 +139,7 @@ def test_resolve_unknown_isbn_returns_none(monkeypatch):
 
 
 def test_pick_fetches_by_bare_product_id(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     record = asyncio.run(KingstonePlugin().resolve(BookQuery(url="2015790031699")))
 

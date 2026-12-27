@@ -41,7 +41,9 @@ def _setup(monkeypatch, result: BookRecord | None):
     FakeRedis.store = {}
     CountingPlugin.calls = 0
     CountingPlugin.result = result
-    monkeypatch.setattr(metadata_fetch.aioredis, "from_url", lambda url: FakeRedis())
+    monkeypatch.setattr(
+        metadata_fetch.aioredis, "from_url", lambda url, **_: FakeRedis()
+    )
     return CountingPlugin({})
 
 
@@ -91,7 +93,7 @@ def test_cache_failure_degrades_to_live_resolve(monkeypatch):
     record = BookRecord(title="X")
     plugin = _setup(monkeypatch, record)
 
-    def broken_from_url(url):
+    def broken_from_url(url, **_):
         raise RuntimeError("redis down")
 
     monkeypatch.setattr(metadata_fetch.aioredis, "from_url", broken_from_url)

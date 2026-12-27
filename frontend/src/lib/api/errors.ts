@@ -12,7 +12,34 @@
  */
 import * as m from "#lib/paraglide/messages.js";
 
-const MESSAGES: Record<string, () => string> = {
+/** Where the server did not connect, and why (`app/outbound.py`). */
+export interface BlockedConnection {
+  /** Left out where the reader is not to know it. */
+  host?: string;
+  reason: "private" | "never" | "plain";
+}
+
+export function blockedMessage({
+  host,
+  reason,
+}: Partial<BlockedConnection>): string {
+  if (!host) return m.error_outbound_blocked();
+  if (reason === "never") return m.error_outbound_blocked_never({ host });
+  if (reason === "plain") return m.error_outbound_blocked_plain({ host });
+  return m.error_outbound_blocked_private({ host });
+}
+
+/** What a failed request was about, when it was a blocked connection. */
+export function blockedIn(
+  err: unknown,
+): (BlockedConnection & { redirected?: boolean }) | null {
+  const { body } = (err ?? {}) as { body?: { code?: unknown } };
+  return body?.code === "outbound_blocked"
+    ? (body as unknown as BlockedConnection)
+    : null;
+}
+
+const MESSAGES: Record<string, (body: object) => string> = {
   access_denied: () => m.error_access_denied(),
   account_disabled: () => m.error_account_disabled(),
   illustration_exists: () => m.error_illustration_exists(),
@@ -72,6 +99,11 @@ const MESSAGES: Record<string, () => string> = {
   sync_in_progress: () => m.error_sync_in_progress(),
   user_not_found: () => m.error_user_not_found(),
   username_exists: () => m.error_username_exists(),
+  outbound_blocked: (body) => blockedMessage(body),
+  allowlist_invalid: () => m.error_allowlist_invalid(),
+  allowlist_not_private: () => m.error_allowlist_not_private(),
+  allowlist_never: () => m.error_allowlist_never(),
+  opds_password_again: () => m.error_opds_password_again(),
   too_many_attempts: () => m.error_too_many_attempts(),
 };
 
@@ -81,7 +113,7 @@ export function errorMessage(body: {
   code?: unknown;
 }): string | null {
   const known = typeof body.code === "string" ? MESSAGES[body.code] : null;
-  if (known) return known();
+  if (known) return known(body);
   // (A request the backend could not read at all answers with a list of
   // what was wrong with it, for a developer: nothing to show.)
   return typeof body.detail === "string" && body.detail ? body.detail : null;

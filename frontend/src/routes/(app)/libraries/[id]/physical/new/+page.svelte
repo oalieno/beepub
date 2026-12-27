@@ -8,12 +8,14 @@
   import * as m from "#lib/paraglide/messages.js";
   import { BookCopy, ExternalLink, Search } from "@lucide/svelte";
   import BackButton from "#lib/components/BackButton.svelte";
+  import BlockedNotice from "#lib/components/BlockedNotice.svelte";
   import Spinner from "#lib/components/Spinner.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
-  import type { IsbnSourceResult } from "#lib/types.ts";
+  import { blockedIn, type BlockedConnection } from "#lib/api/errors.ts";
+  import type { BlockedSource, IsbnSourceResult } from "#lib/types.ts";
 
   // The form is the destination; online sources are an autocomplete
   // that fills it. One row per search hit — ISBN/URL lookups already
@@ -52,6 +54,14 @@
   let description = $state("");
   let coverUrl = $state<string | null>(null);
   let saving = $state(false);
+  // Sources the server could not ask, and a cover it could not fetch.
+  let blocked = $state<BlockedSource[]>([]);
+  let blockedCover = $state<BlockedConnection | null>(null);
+
+  /** Nothing came back: said only when every source was asked. */
+  function sayNothingFound() {
+    if (blocked.length === 0) toastStore.info(m.physical_isbn_not_found());
+  }
 
   // The clue the candidates were searched with — a pick echoes it so
   // the source can rebuild its search-side context (google's merge).
@@ -104,6 +114,7 @@
     // The picked source's cover or none — never another source's
     // (mixing sources is the edit-metadata feature's call).
     coverUrl = record.cover_url;
+    blockedCover = null;
     filledFrom = sourceLabel;
     filledFromUrl = record.url;
     popoverOpen = false;
@@ -122,13 +133,14 @@
         ref: row.ref,
         ...(queryTitle ? { title: queryTitle } : {}),
       });
+      blocked = info.blocked;
       if (info.results.length > 0) {
         applyRecord(info.results[0], row.label);
       } else {
-        toastStore.info(m.physical_isbn_not_found());
+        sayNothingFound();
       }
-    } catch {
-      toastStore.info(m.physical_isbn_not_found());
+    } catch (e) {
+      toastStore.error((e as Error).message);
     } finally {
       pendingKey = null;
     }
@@ -140,6 +152,7 @@
 
     lookingUp = true;
     candidates = [];
+    blocked = [];
     sourceFilter = null;
     queryTitle = "";
     try {
@@ -154,6 +167,7 @@
       } else {
         queryTitle = raw;
         const found = await booksApi.metadataSearch({ title: raw });
+        blocked = found.blocked;
         candidates = found.candidates.map((c, i) => ({
           key: `${c.source}:${i}`,
           source: c.source,
@@ -167,11 +181,11 @@
         }));
         popoverOpen = candidates.length > 0;
         if (candidates.length === 0) {
-          toastStore.info(m.physical_isbn_not_found());
+          sayNothingFound();
         }
       }
-    } catch {
-      toastStore.info(m.physical_isbn_not_found());
+    } catch (e) {
+      toastStore.error((e as Error).message);
     } finally {
       lookingUp = false;
     }
@@ -181,6 +195,7 @@
     // Precise clues (ISBN, pasted URL) locate exactly — every source's
     // full record comes back in one call and rows carry it directly.
     const info = await booksApi.metadataLookup(params);
+    blocked = info.blocked;
     const withTitle = info.results.filter((r) => r.title);
     candidates = withTitle.map((r, i) => ({
       key: `${r.source}:${i}`,
@@ -196,7 +211,7 @@
     if (candidates.length === 1) {
       applyRecord(candidates[0].record!, candidates[0].label);
     } else if (candidates.length === 0) {
-      toastStore.info(m.physical_isbn_not_found());
+      sayNothingFound();
     } else {
       popoverOpen = true;
     }
@@ -205,6 +220,7 @@
   async function handleSubmit() {
     if (!title.trim() || saving) return;
     saving = true;
+    blockedCover = null;
     try {
       await booksApi.createPhysical({
         library_id: libraryId,
@@ -222,7 +238,10 @@
       toastStore.success(m.physical_created());
       goto(`/libraries/${libraryId}`);
     } catch (e) {
-      toastStore.error((e as Error).message);
+      // The book was not added: with its cover blocked, that is for the
+      // reader to decide.
+      blockedCover = blockedIn(e);
+      if (!blockedCover) toastStore.error((e as Error).message);
     } finally {
       saving = false;
     }
@@ -373,6 +392,10 @@
       </div>
     {/if}
 
+    {#if blocked.length > 0}
+      <div class="mt-3"><BlockedNotice {blocked} /></div>
+    {/if}
+
     {#if filledFrom}
       <p class="mt-2 text-xs text-muted-foreground">
         {m.physical_filled_prefix()}
@@ -474,6 +497,23 @@
       </Label>
       <Textarea id="physical-description" bind:value={description} rows={5} />
     </div>
+
+    {#if blockedCover}
+      <div class="space-y-2">
+        <BlockedNotice blocked={[blockedCover]} />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={saving}
+          onclick={() => {
+            coverUrl = null;
+            void handleSubmit();
+          }}
+        >
+          {m.physical_add_without_cover()}
+        </Button>
+      </div>
+    {/if}
 
     <div class="flex justify-end gap-2 pt-2">
       <Button

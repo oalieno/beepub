@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.deps import require_admin
 from app.models.user import User
+from app.plugins.metadata import registry
+from app.schemas.book import BlockedSource
 from app.services.job_queue import (
     JOB_TYPES,
     count_all_job_stats,
@@ -19,6 +21,8 @@ from app.services.job_queue import (
     start_job,
     stop_job,
 )
+from app.services.outbound_access import blocked_sources, get_allowlist
+from app.services.settings import get_all_settings
 
 BLOCKED_LABELS: dict[str, str] = {
     "embedding": "Needs Text",
@@ -42,6 +46,9 @@ class JobStatusOut(BaseModel):
     # metadata_backfill only: ETA of the announced rate-limit
     # continuation (ISO), if one is armed.
     resume_at: str | None = None
+    # metadata_backfill only: the sources it asks and may not connect to.
+    # Their books stay missing until an admin allows the host.
+    blocked_sources: list[BlockedSource] = []
 
 
 class AllJobsResponse(BaseModel):
@@ -75,6 +82,14 @@ async def get_jobs_status(
             pending_by_key[key] = 0
 
     resume_at = await _get_resume_at()
+    kept_from = await blocked_sources(await get_allowlist(db))
+    unreached = [
+        BlockedSource(
+            source=plugin.name, label=plugin.label, host=host.host, reason=host.reason
+        )
+        for plugin in registry.job_plugins(await get_all_settings(db))
+        if (host := kept_from.get(plugin.name))
+    ]
 
     jobs = []
     for key in keys:
@@ -92,6 +107,7 @@ async def get_jobs_status(
                 pending=pending_by_key[key],
                 requires_ai=job_type.requires_ai,
                 resume_at=resume_at if key == "metadata_backfill" else None,
+                blocked_sources=unreached if key == "metadata_backfill" else [],
             )
         )
 

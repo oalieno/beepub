@@ -89,7 +89,7 @@ class FakeAsyncClient:
 
 
 def test_resolve_title_lands_on_the_book_page(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     record = asyncio.run(PubuPlugin().resolve(BookQuery(title="世界上最透明的故事2")))
 
@@ -99,13 +99,13 @@ def test_resolve_title_lands_on_the_book_page(monkeypatch):
 
 
 def test_resolve_no_hits_returns_none(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     assert asyncio.run(PubuPlugin().resolve(BookQuery(title="no such book"))) is None
 
 
 def test_pick_fetches_by_bare_ebook_id(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     record = asyncio.run(PubuPlugin().resolve(BookQuery(url="628595")))
 

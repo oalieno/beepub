@@ -11,6 +11,7 @@ plain ``HTTPException`` and is shown as its English sentence.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -25,9 +26,12 @@ class ApiError(HTTPException):
         status_code: int,
         detail: str,
         headers: dict[str, str] | None = None,
+        about: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(status_code=status_code, detail=detail, headers=headers)
         self.code = code
+        # What the message names, sent beside the code.
+        self.about = about or {}
 
 
 @dataclass(frozen=True)
@@ -42,12 +46,17 @@ class Problem:
         status_code: int | None = None,
         detail: str | None = None,
         headers: dict[str, str] | None = None,
+        about: dict[str, Any] | None = None,
     ) -> ApiError:
         """A fresh exception to raise. ``status_code`` is for the few
         places that have always answered this error with another status,
         ``detail`` for an English sentence that says more."""
         return ApiError(
-            self.code, status_code or self.status_code, detail or self.detail, headers
+            self.code,
+            status_code or self.status_code,
+            detail or self.detail,
+            headers,
+            about,
         )
 
 
@@ -62,7 +71,7 @@ class BookFileError(ValueError):
 
 async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
     return JSONResponse(
-        {"detail": exc.detail, "code": exc.code},
+        {**exc.about, "detail": exc.detail, "code": exc.code},
         status_code=exc.status_code,
         headers=exc.headers,
     )
@@ -183,6 +192,29 @@ SEARCH_NOT_CONFIGURED = Problem(
 SYNC_IN_PROGRESS = Problem("sync_in_progress", 409, "Sync already in progress")
 USER_NOT_FOUND = Problem("user_not_found", 404, "User not found")
 USERNAME_EXISTS = Problem("username_exists", 409, "Username already exists")
+OUTBOUND_BLOCKED = Problem(
+    "outbound_blocked", 403, "The server does not connect to this address"
+)
+ALLOWLIST_INVALID = Problem(
+    "allowlist_invalid",
+    422,
+    "Enter a host name, an IP address or a network, without http:// or a port",
+)
+ALLOWLIST_NOT_PRIVATE = Problem(
+    "allowlist_not_private",
+    422,
+    "Only networks of private addresses can be allowed, such as 192.168.1.0/24",
+)
+ALLOWLIST_NEVER = Problem(
+    "allowlist_never",
+    422,
+    "Link-local and cloud metadata addresses cannot be allowed",
+)
+OPDS_PASSWORD_AGAIN = Problem(
+    "opds_password_again",
+    400,
+    "The catalog has moved to another address. Enter its password again.",
+)
 TOO_MANY_ATTEMPTS = Problem(
     "too_many_attempts", 429, "Too many failed attempts. Try again later."
 )

@@ -22,6 +22,7 @@ from app.schemas.metadata import (
     MetadataSourceStatsOut,
 )
 from app.services.metadata_fetch import HEALTH_KEY_PREFIX
+from app.services.outbound_access import blocked_sources, get_allowlist
 from app.services.settings import get_all_settings
 from app.tasks.metadata import RATELIMIT_KEY_PREFIX
 
@@ -112,5 +113,9 @@ async def metadata_source_stats(
         pass
     finally:
         await client.aclose()
+
+    for name, host in (await blocked_sources(await get_allowlist(db))).items():
+        if name in stats:
+            stats[name].blocked = host
 
     return MetadataSourceStatsOut(stats=stats)

@@ -125,7 +125,13 @@ plugin can't know the global scale anyway.
 ## Framework guarantees (never reimplement these)
 
 - **HTTP**: use `self._client(headers)` — timeout, redirect following,
-  and 429 → `RateLimitError` are built in.
+  and 429 → `RateLimitError` are built in. It connects over https and to
+  public addresses only, on every redirect too, and gives an answer up
+  after 10 MB or a minute. A source on your own network uses it as well:
+  add its host under Admin → Settings → Private network, and it is
+  reached there, over plain http if need be. What the server may not
+  connect to raises `outbound.Blocked`; the framework reports it even if
+  your code catches it.
 - **Caching**: the framework caches found resolve() results by
   (source, most-precise clue) for 24h — repeated questions never hit
   your upstream twice. Don't build your own cache.

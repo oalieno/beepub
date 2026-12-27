@@ -21,11 +21,13 @@ from app.deps import get_current_user, require_admin
 from app.models.book import Book, ExternalMetadata
 from app.models.library import LibraryBook
 from app.models.user import User
-from app.plugins.metadata import BookQuery, Clue
+from app.outbound import Blocked
+from app.plugins.metadata import BookQuery, Clue, MetadataPlugin
 from app.plugins.metadata import registry as metadata_registry
 from app.plugins.metadata.service import lookup_all, resolve_one, search_all
 from app.rate_limit import limiter
 from app.schemas.book import (
+    BlockedSource,
     BookMetadataBulkUpdate,
     BookMetadataUpdate,
     BookOut,
@@ -46,6 +48,7 @@ from app.services.ingest import (
     require_upload_permission,
 )
 from app.services.metadata_fetch import cached_resolve
+from app.services.outbound_access import note_blocked
 from app.services.own_tags import apply_own_tags, tags_to_edit
 from app.services.series import series_key_of
 from app.services.settings import (
@@ -74,6 +77,12 @@ def _source_page_url(plugin_cls: type | None, ref: str | None) -> str | None:
     return prefix + ref if prefix else None
 
 
+def _blocked_source(plugin: MetadataPlugin, exc: Blocked) -> BlockedSource:
+    return BlockedSource(
+        source=plugin.name, label=plugin.label, host=exc.host, reason=exc.reason
+    )
+
+
 @router.get("/metadata-lookup", response_model=IsbnLookupOut)
 @limiter.limit("10/minute")
 async def metadata_lookup(
@@ -99,6 +108,10 @@ async def metadata_lookup(
     url_prefix can dispatch."""
     require_upload_permission(current_user)
     app_settings = await get_all_settings(db)
+    blocked: list[BlockedSource] = []
+
+    def on_blocked(plugin: MetadataPlugin, exc: Blocked) -> None:
+        blocked.append(_blocked_source(plugin, exc))
 
     if source or ref:
         if not (source and ref):
@@ -134,7 +147,10 @@ async def metadata_lookup(
             url=ref,
         )
         record = await resolve_one(
-            plugin_cls(app_settings), query, resolver=cached_resolve
+            plugin_cls(app_settings),
+            query,
+            resolver=cached_resolve,
+            on_blocked=on_blocked,
         )
         pairs = [(plugin_cls.name, record)] if record else []
     elif not (isbn or title or url):
@@ -148,7 +164,9 @@ async def metadata_lookup(
             authors=[author] if author else [],
             url=url,
         )
-        pairs = await lookup_all(query, app_settings, resolver=cached_resolve)
+        pairs = await lookup_all(
+            query, app_settings, resolver=cached_resolve, on_blocked=on_blocked
+        )
 
     results: list[IsbnSourceResult] = []
     covers: list[IsbnCoverCandidate] = []
@@ -179,7 +197,7 @@ async def metadata_lookup(
             covers.append(
                 IsbnCoverCandidate(source=name, label=label, url=record.cover_url)
             )
-    return IsbnLookupOut(results=results, covers=covers)
+    return IsbnLookupOut(results=results, covers=covers, blocked=blocked)
 
 
 @router.get("/metadata-search", response_model=MetadataSearchOut)
@@ -199,8 +217,17 @@ async def metadata_search(
     app_settings = await get_all_settings(db)
     query = BookQuery(title=title, authors=[author] if author else [])
 
+    kept_from: list[tuple[MetadataPlugin, Blocked]] = []
+    found = await search_all(
+        query,
+        app_settings,
+        on_blocked=lambda plugin, exc: kept_from.append((plugin, exc)),
+    )
+    for plugin, exc in kept_from:
+        await note_blocked(exc, "source", plugin.name)
+
     candidates: list[MetadataSearchCandidate] = []
-    for name, cands in await search_all(query, app_settings):
+    for name, cands in found:
         plugin_cls = metadata_registry.get_plugin_class(name)
         label = plugin_cls.label if plugin_cls else name
         for cand in cands:
@@ -220,7 +247,10 @@ async def metadata_search(
                     cover_url=cand.cover_url,
                 )
             )
-    return MetadataSearchOut(candidates=candidates)
+    return MetadataSearchOut(
+        candidates=candidates,
+        blocked=[_blocked_source(plugin, exc) for plugin, exc in kept_from],
+    )
 
 
 def _series_key(book: Book) -> str | None:

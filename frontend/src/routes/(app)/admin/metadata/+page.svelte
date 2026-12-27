@@ -27,6 +27,7 @@
   } from "@lucide/svelte";
   import Spinner from "#lib/components/Spinner.svelte";
   import { FormSkeleton } from "#lib/components/skeletons/index.ts";
+  import BlockedNotice from "#lib/components/BlockedNotice.svelte";
   import BackButton from "#lib/components/BackButton.svelte";
   import * as m from "#lib/paraglide/messages.js";
 
@@ -342,7 +343,14 @@
                               })}
                         </Badge>
                       {/if}
-                      {#if (stat?.consecutive_failures ?? 0) >= 3}
+                      {#if stat?.blocked}
+                        <Badge
+                          variant="outline"
+                          class="border-destructive/40 font-normal text-destructive"
+                        >
+                          {m.source_badge_blocked()}
+                        </Badge>
+                      {:else if (stat?.consecutive_failures ?? 0) >= 3}
                         <Badge
                           variant="outline"
                           class="border-destructive/40 font-normal text-destructive"
@@ -453,7 +461,9 @@
                           })}
                         {/if}
                       </p>
-                      {#if stat?.last_error}
+                      {#if stat?.blocked}
+                        <BlockedNotice blocked={[stat.blocked]} />
+                      {:else if stat?.last_error}
                         <p class="text-destructive/90">
                           {m.source_stats_last_error({
                             time: relTime(stat.last_error_at),

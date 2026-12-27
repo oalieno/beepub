@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, mock_open, patch
 import pytest
 from fastapi import HTTPException
 
+from app.services import storage
 from app.services.storage import (
     COVER_MAX_WIDTH,
     MAX_UPLOAD_SIZE,
@@ -303,3 +304,11 @@ def test_encode_cover_takes_a_jpeg_cut_short():
     out = encode_cover(buf.getvalue()[:-20])
     with Image.open(io.BytesIO(out)) as img:
         assert img.size == (800, 1200)
+
+
+def test_encode_cover_refuses_a_picture_of_too_many_pixels(monkeypatch):
+    """A small file can be a very large picture."""
+    data = _image_bytes("L", (1000, 1500), 0, "PNG")
+    monkeypatch.setattr(storage, "MAX_IMAGE_PIXELS", 1000 * 1500 - 1)
+    with pytest.raises(ValueError, match="too large"):
+        encode_cover(data)

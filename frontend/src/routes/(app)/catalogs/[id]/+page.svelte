@@ -8,6 +8,8 @@
   import { authedSrc } from "#lib/actions/authedSrc.ts";
   import * as Select from "#lib/components/ui/select/index.ts";
   import { librariesApi } from "#lib/api/libraries.ts";
+  import { blockedMessage } from "#lib/api/errors.ts";
+  import { outboundApi } from "#lib/api/outbound.ts";
   import { UserRole, type LibraryOut } from "#lib/types.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
@@ -75,7 +77,13 @@
   let searchDescUrl = $state<string | null>(null);
   let loading = $state(true);
   let loadingMore = $state(false);
-  let error = $state<"auth" | "blocked" | "generic" | null>(null);
+  // What the page says of each of these; "generic" for any other.
+  const EXPLAINED = ["auth", "blocked", "outside"] as const;
+  type Explained = (typeof EXPLAINED)[number];
+  let error = $state<Explained | "generic" | null>(null);
+  // Where the server did not connect, when that is what is wrong.
+  let blocked = $state<OpdsError["blocked"]>(undefined);
+  let allowing = $state(false);
   let searchTerms = $state("");
   let searchBusy = $state(false);
   // Covers that failed to load show the placeholder instead.
@@ -232,13 +240,33 @@
     } catch (err) {
       if (token !== loadToken) return;
       error =
-        err instanceof OpdsError &&
-        (err.kind === "auth" || err.kind === "blocked")
-          ? err.kind
-          : "generic";
+        (err instanceof OpdsError && EXPLAINED.find((k) => k === err.kind)) ||
+        "generic";
+      blocked = err instanceof OpdsError ? err.blocked : undefined;
     } finally {
       if (token === loadToken) loading = false;
     }
+  }
+
+  /** An admin's yes to the host that was blocked. */
+  async function allowHost(host: string) {
+    if (allowing) return;
+    allowing = true;
+    try {
+      await outboundApi.allow(host);
+      const target = currentFeed() ?? catalog?.url;
+      if (target) void loadFeed(target);
+    } catch (err) {
+      toastStore.error((err as Error).message);
+    } finally {
+      allowing = false;
+    }
+  }
+
+  function whyNot(err: unknown): string {
+    return err instanceof OpdsError && err.blocked
+      ? blockedMessage(err.blocked)
+      : m.catalogs_feed_error();
   }
 
   async function loadMore() {
@@ -249,8 +277,8 @@
       entries = [...entries, ...feed.entries];
       nextUrl = feed.nextUrl ?? null;
       loadCovers(feed.entries);
-    } catch {
-      toastStore.error(m.catalogs_feed_error());
+    } catch (err) {
+      toastStore.error(whyNot(err));
     } finally {
       loadingMore = false;
     }
@@ -287,11 +315,17 @@
     if (!searchTemplate) {
       if (!searchDescUrl) return;
       searchBusy = true;
-      searchTemplate =
-        side === "device"
-          ? await fetchSearchTemplate(searchDescUrl, creds())
-          : await fetchServerSearchTemplate(catalogId, searchDescUrl);
-      searchBusy = false;
+      try {
+        searchTemplate =
+          side === "device"
+            ? await fetchSearchTemplate(searchDescUrl, creds())
+            : await fetchServerSearchTemplate(catalogId, searchDescUrl);
+      } catch (err) {
+        toastStore.error(whyNot(err));
+        return;
+      } finally {
+        searchBusy = false;
+      }
       if (!searchTemplate) {
         toastStore.error(m.catalogs_feed_error());
         return;
@@ -414,10 +448,60 @@
             {m.catalogs_edit()}
           </Button>
         {/if}
-      {:else if error === "blocked"}
+      {:else if error === "blocked" && blocked}
+        {@const { host, reason, redirected } = blocked}
+        <Lock class="mx-auto mb-4 text-muted-foreground/30" size={48} />
+        <p class="text-foreground text-lg font-medium mb-2">
+          {redirected
+            ? m.catalogs_redirect_title()
+            : reason === "never"
+              ? m.catalogs_never_title()
+              : m.catalogs_private_title()}
+        </p>
+        <p class="text-muted-foreground text-sm max-w-md mx-auto break-words">
+          {#if !redirected}
+            {reason === "never"
+              ? m.catalogs_never_desc()
+              : isAdmin && host
+                ? m.catalogs_private_admin({ host })
+                : m.catalogs_private_reader()}
+          {:else if !host}
+            {m.catalogs_redirect_reader()}
+          {:else if reason === "never"}
+            {m.catalogs_redirect_never({ host })}
+          {:else}
+            {m.catalogs_redirect_private({ host })}
+          {/if}
+        </p>
+        {#if isAdmin}
+          <div class="mt-6 flex flex-wrap justify-center gap-2">
+            {#if host && reason !== "never"}
+              <!-- A redirect asks for another host than the admin chose:
+                   allowing it is not the obvious answer. -->
+              <Button
+                variant={redirected ? "outline" : "default"}
+                class="rounded-xl"
+                disabled={allowing}
+                onclick={() => allowHost(host)}
+              >
+                {m.private_network_allow({ host })}
+              </Button>
+            {/if}
+            {#if redirected || reason === "never"}
+              <Button
+                variant="outline"
+                class="rounded-xl"
+                onclick={() => goto("/catalogs")}
+              >
+                {m.catalogs_edit()}
+              </Button>
+            {/if}
+          </div>
+        {/if}
+      {:else if error === "outside"}
         <Lock class="mx-auto mb-4 text-muted-foreground/30" size={48} />
         <p class="text-muted-foreground text-lg">
-          {m.catalogs_blocked_error()}
+          {m.catalogs_outside_error()}
         </p>
       {:else}
         <Rss class="mx-auto mb-4 text-muted-foreground/30" size={48} />

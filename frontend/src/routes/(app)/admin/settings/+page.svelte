@@ -12,6 +12,7 @@
   import { Eye, EyeOff, Save } from "@lucide/svelte";
   import Spinner from "#lib/components/Spinner.svelte";
   import { FormSkeleton } from "#lib/components/skeletons/index.ts";
+  import PrivateNetworkCard from "#lib/components/settings/PrivateNetworkCard.svelte";
   import BackButton from "#lib/components/BackButton.svelte";
   import * as m from "#lib/paraglide/messages.js";
 
@@ -22,7 +23,6 @@
   let latestVersion = $state("");
   // Form state
   let registrationEnabled = $state(false);
-  let opdsBlockPrivate = $state(false);
   let timezone = $state("Asia/Taipei");
   let calibreBaseDir = $state("/calibre");
 
@@ -206,7 +206,6 @@
     try {
       settings = await adminApi.getSettings();
       registrationEnabled = settings.registration_enabled === "true";
-      opdsBlockPrivate = settings.opds_block_private_network === "true";
       timezone = settings.timezone;
       calibreBaseDir = settings.calibre_base_dir || "/calibre";
       geminiApiKey = settings.gemini_api_key || "";
@@ -264,7 +263,6 @@
     try {
       settings = await adminApi.updateSettings({
         registration_enabled: registrationEnabled ? "true" : "false",
-        opds_block_private_network: opdsBlockPrivate ? "true" : "false",
         timezone,
         calibre_base_dir: calibreBaseDir.trim() || "/calibre",
         gemini_api_key: geminiApiKey,
@@ -467,29 +465,7 @@
         </Card.Content>
       </Card.Root>
 
-      <!-- OPDS catalogs -->
-      <Card.Root>
-        <Card.Header>
-          <Card.Title>{m.admin_settings_opds()}</Card.Title>
-          <Card.Description>{m.admin_settings_opds_desc()}</Card.Description>
-        </Card.Header>
-        <Card.Content>
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input
-              id="opds-block-private"
-              type="checkbox"
-              bind:checked={opdsBlockPrivate}
-              class="h-4 w-4 rounded border-border text-primary focus:ring-primary/50"
-            />
-            <span class="text-sm text-foreground"
-              >{m.admin_settings_opds_block_private()}</span
-            >
-          </label>
-          <p class="text-xs text-muted-foreground mt-2">
-            {m.admin_settings_opds_block_private_help()}
-          </p>
-        </Card.Content>
-      </Card.Root>
+      <PrivateNetworkCard />
 
       <!-- Timezone -->
       <Card.Root>

@@ -6,7 +6,8 @@ import { seedFixture, type Fixture } from "./ng-helpers";
  * The server library's OPDS catalogs, on the web. The "remote" catalog is
  * this stack's own OPDS feed, which the backend reaches over the docker
  * network at http://nginx/opds/ — plain http, Basic auth, on a private
- * address: the home-network case the feature is for.
+ * address: the home-network case the feature is for. The server connects to
+ * such an address only once its host is on the admins' list.
  */
 
 test.use({ storageState: ADMIN_STATE });
@@ -19,16 +20,33 @@ const BOOK: Fixture = {
   readyText: "",
 };
 
-async function resetCatalog(request: APIRequestContext): Promise<string> {
+const URL = "http://nginx/opds/";
+
+async function removeCatalog(request: APIRequestContext) {
   const catalogs: { id: string; name: string }[] = await (
     await request.get("/api/opds-catalogs")
   ).json();
   for (const c of catalogs.filter((c) => c.name === NAME))
     await request.delete(`/api/opds-catalogs/${c.id}`);
+}
+
+const ALLOWED = "/api/admin/outbound/allowed";
+
+async function allowHost(request: APIRequestContext, allowed: boolean) {
+  const changed = allowed
+    ? await request.post(ALLOWED, { data: { entry: "nginx" } })
+    : await request.delete(`${ALLOWED}?entry=nginx`);
+  expect(changed.ok()).toBeTruthy();
+}
+
+// (A catalog cannot be saved before its host is allowed.)
+async function resetCatalog(request: APIRequestContext): Promise<string> {
+  await allowHost(request, true);
+  await removeCatalog(request);
   const created = await request.post("/api/opds-catalogs", {
     data: {
       name: NAME,
-      url: "http://nginx/opds/",
+      url: URL,
       username: ADMIN.username,
       password: ADMIN.password,
     },
@@ -36,14 +54,6 @@ async function resetCatalog(request: APIRequestContext): Promise<string> {
   expect(created.ok()).toBeTruthy();
   return (await created.json()).id;
 }
-
-function blockPrivate(request: APIRequestContext, on: boolean) {
-  return request.put("/api/admin/settings", {
-    data: { opds_block_private_network: on ? "true" : "false" },
-  });
-}
-
-test.afterEach(({ request }) => blockPrivate(request, false));
 
 test("browse a server catalog and import a book the server already has", async ({
   page,
@@ -151,11 +161,53 @@ test("a dialog taller than the space left by the keyboard stays on screen", asyn
   await expect(page.getByRole("button", { name: "Close" })).toBeInViewport();
 });
 
-test("an admin can block catalogs on the private network", async ({ page }) => {
+const PRIVATE = "This catalog is on the server's private network";
+
+test.afterEach(({ request }) => allowHost(request, false));
+
+test("saving a catalog on the private network asks once", async ({ page }) => {
+  await removeCatalog(page.request);
+  await allowHost(page.request, false);
+  const loaded = page.waitForResponse(/\/api\/opds-catalogs$/);
+  await page.goto("/catalogs");
+  await loaded;
+  await page.getByRole("button", { name: "Add catalog" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Feed URL").fill(URL);
+  await dialog.getByLabel("Name", { exact: true }).fill(NAME);
+  await dialog.getByLabel("Username").fill(ADMIN.username);
+  await dialog.getByLabel("Password").fill(ADMIN.password);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByRole("alert")).toContainText(PRIVATE);
+  await expect(dialog.getByRole("alert")).toContainText("nginx");
+  await dialog.getByRole("button", { name: "Allow and save" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByText(NAME).click();
+  await expect(page.getByText("All books")).toBeVisible();
+});
+
+test("a blocked catalog says so, and is on the admin's list until allowed", async ({
+  page,
+}) => {
   const catalogId = await resetCatalog(page.request);
-  expect((await blockPrivate(page.request, true)).ok()).toBeTruthy();
+  await allowHost(page.request, false);
   await page.goto(`/catalogs/${catalogId}`);
-  await expect(
-    page.getByText("This address is on the server's private network"),
-  ).toBeVisible();
+  await expect(page.getByText(PRIVATE)).toBeVisible();
+
+  await page.goto("/admin/settings#private-network");
+  const card = page.locator("#private-network");
+  await expect(card.getByText(`OPDS catalog ${NAME}`)).toBeVisible();
+  // What cannot be on the list is said beside the field.
+  await card.getByLabel("Host name, IP address or network").fill("0.0.0.0/0");
+  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(card.getByText(/Only networks of private/)).toBeVisible();
+  await card.getByRole("button", { name: "Allow nginx" }).click();
+  await expect(card.getByLabel("Remove nginx")).toBeVisible();
+  await card.getByLabel("Remove nginx").click();
+  await expect(card.getByLabel("Remove nginx")).toHaveCount(0);
+
+  await page.goto(`/catalogs/${catalogId}`);
+  await page.getByRole("button", { name: "Allow nginx" }).click();
+  await expect(page.getByText("All books")).toBeVisible();
 });

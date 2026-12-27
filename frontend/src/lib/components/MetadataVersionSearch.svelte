@@ -3,10 +3,11 @@
   import { booksApi } from "#lib/api/books.ts";
   import { toastStore } from "#lib/stores/toast.ts";
   import { Search } from "@lucide/svelte";
+  import BlockedNotice from "#lib/components/BlockedNotice.svelte";
   import Spinner from "#lib/components/Spinner.svelte";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import type { IsbnSourceResult } from "#lib/types.ts";
+  import type { BlockedSource, IsbnSourceResult } from "#lib/types.ts";
 
   // The search half of a versions dialog: one input, three clue kinds
   // (URL / ISBN / title). Fetched records are handed to the parent —
@@ -38,6 +39,13 @@
   let searching = $state(false);
   let candidates = $state<CandidateRow[]>([]);
   let pendingKey = $state<string | null>(null);
+  // Sources the server could not ask.
+  let blocked = $state<BlockedSource[]>([]);
+
+  /** Nothing came back: said only when every source was asked. */
+  function sayNothingFound() {
+    if (blocked.length === 0) toastStore.info(m.physical_isbn_not_found());
+  }
 
   // The clue the candidates were searched with — a pick echoes it so
   // the source can rebuild its search-side context (google's merge).
@@ -58,6 +66,7 @@
     if (!raw || searching) return;
     searching = true;
     candidates = [];
+    blocked = [];
     queryTitle = "";
     try {
       const compact = raw.replace(/[-\s]/g, "");
@@ -68,6 +77,7 @@
       } else {
         queryTitle = raw;
         const found = await booksApi.metadataSearch({ title: raw });
+        blocked = found.blocked;
         candidates = found.candidates.map((c, i) => ({
           key: `${c.source}:${i}`,
           source: c.source,
@@ -80,11 +90,11 @@
           ref: c.ref,
         }));
         if (candidates.length === 0) {
-          toastStore.info(m.physical_isbn_not_found());
+          sayNothingFound();
         }
       }
-    } catch {
-      toastStore.info(m.physical_isbn_not_found());
+    } catch (e) {
+      toastStore.error((e as Error).message);
     } finally {
       searching = false;
     }
@@ -94,9 +104,10 @@
     // Precise clues locate exactly — every source's full record arrives
     // in one call and all of them become versions at once.
     const info = await booksApi.metadataLookup(params);
+    blocked = info.blocked;
     const withTitle = info.results.filter((r) => r.title);
     if (withTitle.length === 0) {
-      toastStore.info(m.physical_isbn_not_found());
+      sayNothingFound();
       return;
     }
     onRecords(withTitle);
@@ -111,13 +122,14 @@
         ref: row.ref,
         ...(queryTitle ? { title: queryTitle } : {}),
       });
+      blocked = info.blocked;
       if (info.results.length > 0) {
         onRecords(info.results);
       } else {
-        toastStore.info(m.physical_isbn_not_found());
+        sayNothingFound();
       }
-    } catch {
-      toastStore.info(m.physical_isbn_not_found());
+    } catch (e) {
+      toastStore.error((e as Error).message);
     } finally {
       pendingKey = null;
     }
@@ -154,6 +166,8 @@
       {m.physical_isbn_lookup()}
     </Button>
   </div>
+
+  <BlockedNotice {blocked} />
 
   {#if candidates.length > 0}
     <!-- max-h deliberately cuts a row mid-height: the partial row is

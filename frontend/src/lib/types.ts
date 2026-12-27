@@ -410,6 +410,7 @@ export interface MetadataSourceStats {
   last_error: string | null;
   last_ratelimited_at: string | null;
   consecutive_failures: number;
+  blocked: BlockedHost | null;
 }
 
 export interface MetadataSourceStatsOut {
@@ -431,6 +432,7 @@ export interface MetadataSearchCandidate {
 
 export interface MetadataSearchOut {
   candidates: MetadataSearchCandidate[];
+  blocked: BlockedSource[];
 }
 
 export interface IsbnSourceResult {
@@ -454,9 +456,36 @@ export interface IsbnCoverCandidate {
   url: string;
 }
 
+/** A source that was not asked: the server may not connect to a host it
+ *  needs. */
+export interface BlockedSource {
+  source: string;
+  label: string;
+  host: string;
+  reason: BlockedReason;
+}
+
+export type BlockedReason = "private" | "never" | "plain";
+
+export interface BlockedHost {
+  host: string;
+  reason: BlockedReason;
+  addresses: string[];
+  wanted_by: { kind: "catalog" | "cover" | "source"; name: string | null }[];
+  at: string;
+}
+
+/** What the server may reach on its private network, and what it was kept
+ *  from lately. */
+export interface OutboundAccess {
+  allowed: string[];
+  blocked: BlockedHost[];
+}
+
 export interface IsbnLookupOut {
   results: IsbnSourceResult[];
   covers: IsbnCoverCandidate[];
+  blocked: BlockedSource[];
 }
 
 export interface InteractionOut {
@@ -530,7 +559,6 @@ export interface AdminStats {
 
 export interface AdminSettings {
   registration_enabled: string;
-  opds_block_private_network: string;
   timezone: string;
   calibre_base_dir: string;
   gemini_api_key: string;
@@ -664,6 +692,7 @@ export interface JobStatus {
   pending: number;
   requires_ai: boolean;
   resume_at: string | null;
+  blocked_sources: BlockedSource[];
 }
 
 export interface AllJobsResponse {

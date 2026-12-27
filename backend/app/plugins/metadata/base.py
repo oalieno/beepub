@@ -5,7 +5,8 @@ declares which clues it can locate a book with (`accepts`), which
 BookRecord fields it can fill (`provides`), and implements
 `resolve(query) -> BookRecord | None`.
 
-This module must not import anything from app.* — plugins receive their
+This module must not import anything from app.* but app.outbound, the
+server's way out, which stands on its own too — plugins receive their
 configuration as a plain dict at construction time so every plugin file
 stays readable and testable in isolation.
 """
@@ -20,7 +21,12 @@ from typing import ClassVar
 import httpx
 from rapidfuzz import fuzz
 
+from app import outbound
+
 REQUEST_TIMEOUT = 15
+# For one answer, and for everything one client is used for.
+MAX_ANSWER_BYTES = 10 * 1024 * 1024
+MAX_CLIENT_SECONDS = 60
 
 # Fuzzy-match confidence floor for title-located candidates. A search
 # engine always returns its closest matches even when the book isn't on
@@ -204,14 +210,23 @@ class MetadataPlugin(ABC):
 
     def _client(self, headers: dict[str, str] | None = None) -> httpx.AsyncClient:
         """Shared HTTP client: timeout, redirects, 429 -> RateLimitError.
-        Plugins never implement rate limiting, retries, or sleeps."""
+        Plugins never implement rate limiting, retries, or sleeps.
+
+        It reaches public addresses over https, on every redirect too, and
+        what the admins allow beyond that. It takes answers up to
+        MAX_ANSWER_BYTES."""
         source = self.name
 
         async def _raise_on_429(response: httpx.Response) -> None:
             if response.status_code == 429:
                 raise RateLimitError(source)
 
-        return httpx.AsyncClient(
+        allowed = self.settings.get(outbound.ALLOWLIST_SETTING, "")
+        return outbound.client(
+            allowed=outbound.Allowlist.parse(allowed),
+            max_bytes=MAX_ANSWER_BYTES,
+            seconds=MAX_CLIENT_SECONDS,
+            https_only=True,
             timeout=REQUEST_TIMEOUT,
             follow_redirects=True,
             headers=headers or {},

@@ -1,5 +1,6 @@
 import logging
 
+import httpx
 import structlog
 
 from app.logging import setup_logging
@@ -38,3 +39,12 @@ def test_invalid_format_defaults_to_console():
     # Should not raise — falls through to console renderer
     logger = structlog.get_logger("test.invalid")
     logger.info("still works")
+
+
+async def test_addresses_of_requests_are_not_logged(capsys):
+    """An address may carry an API key."""
+    setup_logging(log_format="console")
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200))
+    async with httpx.AsyncClient(transport=transport) as client:
+        await client.get("https://books.example.org/volumes?key=tin-orchard")
+    assert "tin-orchard" not in capsys.readouterr().err

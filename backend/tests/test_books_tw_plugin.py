@@ -88,7 +88,7 @@ def test_pick_matches_the_product_id_never_guesses(monkeypatch):
                 200, text=fixture_html, request=httpx.Request("GET", url)
             )
 
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     picked = asyncio.run(
         BooksTwPlugin().resolve(
@@ -131,7 +131,7 @@ def test_resolve_fetches_search_page(monkeypatch):
                 200, text=fixture_html, request=httpx.Request("GET", url)
             )
 
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     record = asyncio.run(BooksTwPlugin().resolve(BookQuery(isbn="9789570849523")))
 

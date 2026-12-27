@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel
 
+from app.services.outbound_access import BlockedHost
+
 
 class MetadataSourceOut(BaseModel):
     name: str
@@ -39,6 +41,8 @@ class MetadataSourceStats(BaseModel):
     last_error: str | None = None
     last_ratelimited_at: str | None = None
     consecutive_failures: int = 0
+    # Set while the server may not connect to a host the source needs.
+    blocked: BlockedHost | None = None
 
 
 class MetadataSourceStatsOut(BaseModel):

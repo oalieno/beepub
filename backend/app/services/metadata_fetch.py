@@ -18,6 +18,7 @@ import redis.asyncio as aioredis
 from sqlalchemy import text
 
 from app.config import settings as app_config
+from app.outbound import Blocked, unless_blocked
 from app.plugins.metadata import BookQuery, BookRecord, RateLimitError, registry
 
 if TYPE_CHECKING:
@@ -209,6 +210,27 @@ def _clue_fingerprint(query: BookQuery) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
+async def live_resolve(
+    plugin: MetadataPlugin, query: BookQuery, client: aioredis.Redis | None = None
+) -> BookRecord | None:
+    """Ask the source itself, and note how that went."""
+    from app.services.outbound_access import forget_source, note_blocked
+
+    try:
+        record = await unless_blocked(plugin.resolve(query))
+    except RateLimitError:
+        await record_source_health(plugin.name, "ratelimited", client=client)
+        raise
+    except Exception as e:
+        await record_source_health(plugin.name, "error", error=str(e), client=client)
+        if isinstance(e, Blocked):
+            await note_blocked(e, "source", plugin.name)
+        raise
+    await record_source_health(plugin.name, "ok", client=client)
+    await forget_source(plugin.name)
+    return record
+
+
 async def cached_resolve(plugin: MetadataPlugin, query: BookQuery) -> BookRecord | None:
     key = f"{_RESOLVE_CACHE_PREFIX}:{plugin.name}:{_clue_fingerprint(query)}"
     client = None
@@ -223,17 +245,7 @@ async def cached_resolve(plugin: MetadataPlugin, query: BookQuery) -> BookRecord
 
         # Health is recorded only on live resolves — a cache hit never
         # touched the upstream so it says nothing about its health.
-        try:
-            record = await plugin.resolve(query)
-        except RateLimitError:
-            await record_source_health(plugin.name, "ratelimited", client=client)
-            raise
-        except Exception as e:
-            await record_source_health(
-                plugin.name, "error", error=str(e), client=client
-            )
-            raise
-        await record_source_health(plugin.name, "ok", client=client)
+        record = await live_resolve(plugin, query, client)
 
         if record is not None and client is not None:
             try:

@@ -63,7 +63,7 @@ class FakeAsyncClient:
 
 
 def test_resolve_merges_search_description_with_detail_cover(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     record = asyncio.run(GoogleBooksPlugin().resolve(BookQuery(isbn="9789570849523")))
 
@@ -80,7 +80,7 @@ def test_resolve_merges_search_description_with_detail_cover(monkeypatch):
 
 
 def test_pinned_fetch_without_prior_search_still_works(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     record = asyncio.run(
         GoogleBooksPlugin().resolve(
@@ -98,7 +98,7 @@ def test_url_pick_with_title_rebuilds_the_search_stash(monkeypatch):
     """A candidate pick (or a pinned URL in the job) arrives on a fresh
     instance. With the original clues riding along, resolve re-runs the
     search so the merge keeps the search-only TW description."""
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     record = asyncio.run(
         GoogleBooksPlugin().resolve(BookQuery(url="o5zjzwEACAAJ", title="神"))
@@ -161,9 +161,7 @@ def test_pinned_refetch_survives_isbn_search_missing_the_volume(monkeypatch):
     search can satisfy itself with other editions and never index the
     pinned volume — the stash miss used to degrade the record and
     overwrite a good archive. The title-clue retry keeps the merge."""
-    monkeypatch.setattr(
-        "app.plugins.metadata.base.httpx.AsyncClient", IsbnMissesPinnedClient
-    )
+    monkeypatch.setattr("app.outbound.client", IsbnMissesPinnedClient)
 
     record = asyncio.run(
         GoogleBooksPlugin().resolve(

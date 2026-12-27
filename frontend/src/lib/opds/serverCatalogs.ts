@@ -6,6 +6,7 @@
  * reached so relative links resolve right.
  */
 import { apiBase, del, get, post, put } from "#lib/api/client.ts";
+import { blockedIn } from "#lib/api/errors.ts";
 import type { BookOut } from "#lib/types.ts";
 
 import { OpdsError } from "./errors";
@@ -50,8 +51,10 @@ export const serverCatalogs = {
 function toOpdsError(err: unknown): OpdsError {
   const message = (err as Error).message ?? "";
   const status = (err as { status?: number }).status;
+  const blocked = blockedIn(err);
+  if (blocked) return new OpdsError("blocked", status, err, blocked);
   const kind = /^opds:(\w+)/.exec(message)?.[1];
-  if (kind === "auth" || kind === "blocked" || kind === "parse")
+  if (kind === "auth" || kind === "outside" || kind === "parse")
     return new OpdsError(kind, status);
   if (status === 404) return new OpdsError("http", 404, err);
   return new OpdsError(kind === "http" ? "http" : "network", status, err);
@@ -91,7 +94,8 @@ export async function fetchServerSearchTemplate(
   try {
     const res = await fetchText(catalogId, descUrl);
     return parseOpenSearchDescription(res.body, res.url, { allowHttp: true });
-  } catch {
+  } catch (err) {
+    if (err instanceof OpdsError && err.kind === "blocked") throw err;
     return null;
   }
 }

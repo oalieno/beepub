@@ -24,6 +24,7 @@ from app.models.book_text import BookTextChunk
 from app.models.library import Library, LibraryBook, UserLibraryExclusion
 from app.models.reading import UserBookInteraction
 from app.models.user import User, UserRole
+from app.outbound import Blocked
 from app.schemas.book import (
     BookIdsRequest,
     BookLibraryUpdate,
@@ -50,6 +51,7 @@ from app.services.ingest import (
     upload_suffix,
     validate_upload_library,
 )
+from app.services.outbound_access import blocked_error, get_allowlist, note_blocked
 from app.services.storage import (
     cover_url_allowed,
     delete_file,
@@ -133,8 +135,15 @@ async def create_physical_book(
         if not cover_url_allowed(body.cover_url):
             raise HTTPException(status_code=422, detail="cover_url host is not allowed")
         dest = get_cover_path(book_id)
-        if await download_cover(body.cover_url, dest):
-            cover_path = dest
+        # (A cover that may not be fetched is told, not left out: the book is
+        # not made, and can be added again without it.)
+        try:
+            allowed = await get_allowlist(db)
+            if await download_cover(body.cover_url, dest, allowed):
+                cover_path = dest
+        except Blocked as exc:
+            await note_blocked(exc, "cover")
+            raise blocked_error(exc) from None
 
     book = Book(
         id=book_id,

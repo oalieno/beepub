@@ -192,7 +192,7 @@ def test_extract_book_links_filters_non_book_links_and_dedups():
 
 def test_search_falls_back_to_normalized_query(monkeypatch):
     FakeAsyncClient.requests = []
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     plugin = ReadmooPlugin()
     candidates = asyncio.run(
@@ -218,7 +218,7 @@ def test_search_falls_back_to_normalized_query(monkeypatch):
 
 def test_isbn_search_is_exact_and_skips_title_queries(monkeypatch):
     FakeAsyncClient.requests = []
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     plugin = ReadmooPlugin()
     candidates = asyncio.run(
@@ -235,7 +235,7 @@ def test_isbn_search_is_exact_and_skips_title_queries(monkeypatch):
 
 
 def test_fetch_parses_bibliographic_fields_and_rating(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeFetchClient)
+    monkeypatch.setattr("app.outbound.client", FakeFetchClient)
 
     plugin = ReadmooPlugin()
     record = asyncio.run(plugin._fetch("https://readmoo.com/book/210363642000101"))

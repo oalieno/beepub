@@ -1,12 +1,14 @@
+import asyncio
 import os
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 
-import httpx
 from fastapi import HTTPException, UploadFile, status
 
+from app import outbound
 from app.config import settings
 from app.plugins.metadata import registry as metadata_registry
 
@@ -22,6 +24,7 @@ MAX_UPLOAD_SIZE = 500 * 1024 * 1024  # 500 MB
 # it without touching this file.
 COVER_URL_ALLOWED_HOSTS = frozenset(metadata_registry.cover_allowed_hosts())
 MAX_COVER_DOWNLOAD_SIZE = 5 * 1024 * 1024  # 5 MB
+COVER_DOWNLOAD_SECONDS = 60
 
 
 def cover_url_allowed(url: str) -> bool:
@@ -29,7 +32,11 @@ def cover_url_allowed(url: str) -> bool:
         parsed = urlparse(url)
     except ValueError:
         return False
-    return parsed.scheme == "https" and parsed.hostname in COVER_URL_ALLOWED_HOSTS
+    # (Whether http will do is up to the way out: see download_cover.)
+    return (
+        parsed.scheme in ("http", "https")
+        and parsed.hostname in COVER_URL_ALLOWED_HOSTS
+    )
 
 
 # Every stored cover is at most this wide, as JPEG at this quality —
@@ -37,12 +44,19 @@ def cover_url_allowed(url: str) -> bool:
 # covers otherwise run to tens of GB.
 COVER_MAX_WIDTH = 800
 COVER_JPEG_QUALITY = 85
+# A small file can be a very large picture. This is some 5,800 by 8,600: no
+# cover comes near it, and decoding one takes a few hundred MB.
+MAX_IMAGE_PIXELS = 50_000_000
+# What an image fetched from elsewhere may be. Pillow reads some forty
+# formats more, which no website shows as a cover.
+FETCHED_IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "AVIF")
 
 
-def encode_cover(data: bytes) -> bytes:
+def encode_cover(data: bytes, formats: tuple[str, ...] | None = None) -> bytes:
     """Arbitrary image bytes as the canonical cover JPEG: upright, RGB
     (transparency flattened onto white), at most COVER_MAX_WIDTH wide —
-    never upscaled. Raises on anything Pillow can't decode."""
+    never upscaled. Raises on anything Pillow can't decode, or that is not
+    in one of ``formats``, or that has too many pixels."""
     import io
 
     from PIL import Image, ImageFile, ImageOps
@@ -51,7 +65,10 @@ def encode_cover(data: bytes) -> bytes:
     # browser; take it as they do rather than call the cover broken.
     ImageFile.LOAD_TRUNCATED_IMAGES = True
 
-    with Image.open(io.BytesIO(data)) as img:
+    with Image.open(io.BytesIO(data), formats=formats) as img:
+        # (Known from the header: nothing is decoded yet.)
+        if img.width * img.height > MAX_IMAGE_PIXELS:
+            raise ValueError(f"Image too large: {img.width}x{img.height}")
         img = ImageOps.exif_transpose(img)
         if img.mode in ("RGBA", "LA", "PA") or (
             img.mode == "P" and "transparency" in img.info
@@ -68,6 +85,11 @@ def encode_cover(data: bytes) -> bytes:
         out = io.BytesIO()
         img.save(out, "JPEG", quality=COVER_JPEG_QUALITY)
         return out.getvalue()
+
+
+# Fetched images are decoded here, two at a time: a page of a catalog asks
+# for dozens at once, and each takes its memory while it is decoded.
+_fetched_images = ThreadPoolExecutor(max_workers=2, thread_name_prefix="images")
 
 
 # Beside each cover, a small one for the lists: a grid card is a few
@@ -164,12 +186,14 @@ def place_cover(tmp_path: str, dest_path: str) -> None:
     write_cover_thumbnail(dest_path)
 
 
-def save_cover_bytes(data: bytes, dest_path: str) -> bool:
+def save_cover_bytes(
+    data: bytes, dest_path: str, formats: tuple[str, ...] | None = None
+) -> bool:
     """Decode-and-re-encode arbitrary image bytes into the canonical
     JPEG cover. The decode is the validation — non-image payloads
     return False and leave no file behind."""
     try:
-        encoded = encode_cover(data)
+        encoded = encode_cover(data, formats)
         os.makedirs(os.path.dirname(dest_path), exist_ok=True)
         with open(dest_path, "wb") as f:
             f.write(encoded)
@@ -181,16 +205,25 @@ def save_cover_bytes(data: bytes, dest_path: str) -> bool:
         return False
 
 
-async def download_cover(url: str, dest_path: str) -> bool:
+async def download_cover(url: str, dest_path: str, allowed: outbound.Allowlist) -> bool:
     """Fetch a cover image from an allowlisted metadata host. Best-effort:
-    any failure returns False and leaves no file behind. The bytes are
+    a failure returns False and leaves no file behind; only a host the
+    server may not connect to raises ``outbound.Blocked``. The bytes are
     re-encoded through Pillow — sources serve mixed formats (webp/png)
     while cover_path is served as JPEG, and a decode doubles as proof the
-    payload really is an image."""
+    payload really is an image.
+
+    The sources' hosts are asked for in the address given, not in where it
+    redirects: a source may keep its images on another host. Each hop is
+    over https to a public address, or to what the admins allow."""
     if not cover_url_allowed(url):
         return False
     try:
-        async with httpx.AsyncClient(
+        async with outbound.client(
+            allowed=allowed,
+            max_bytes=MAX_COVER_DOWNLOAD_SIZE,
+            seconds=COVER_DOWNLOAD_SECONDS,
+            https_only=True,
             timeout=20,
             follow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0 (compatible; BeePub/1.0)"},
@@ -201,16 +234,12 @@ async def download_cover(url: str, dest_path: str) -> bool:
                 content_type = resp.headers.get("content-type", "")
                 if not content_type.startswith("image/"):
                     return False
-                size = 0
-                chunks: list[bytes] = []
-                async for chunk in resp.aiter_bytes(64 * 1024):
-                    size += len(chunk)
-                    if size > MAX_COVER_DOWNLOAD_SIZE:
-                        return False
-                    chunks.append(chunk)
-        if size == 0:
-            return False
-        return save_cover_bytes(b"".join(chunks), dest_path)
+                data = await resp.aread()
+        return await asyncio.get_running_loop().run_in_executor(
+            _fetched_images, save_cover_bytes, data, dest_path, FETCHED_IMAGE_FORMATS
+        )
+    except outbound.Blocked:
+        raise
     except Exception:
         delete_file(dest_path)
         return False

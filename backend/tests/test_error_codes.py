@@ -28,7 +28,7 @@ def _translated_codes() -> set[str]:
     source = MESSAGES.read_text()
     start = source.index("const MESSAGES")
     table = source[start : source.index("\n};", start)]
-    return set(re.findall(r"^\s*(\w+):\s*\(\)\s*=>", table, re.M))
+    return set(re.findall(r"^\s*(\w+):\s*\(\w*\)\s*=>", table, re.M))
 
 
 def test_each_code_is_listed_once():

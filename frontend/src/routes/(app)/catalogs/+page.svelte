@@ -8,6 +8,8 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
+  import { blockedIn } from "#lib/api/errors.ts";
+  import { outboundApi } from "#lib/api/outbound.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import {
     Rss,
@@ -44,7 +46,24 @@
   let formUsername = $state("");
   let formPassword = $state("");
   let formError = $state("");
+  // The host of a catalog that is on the private network: the admin is
+  // asked, and saving again puts it on the list of allowed hosts.
+  let askToAllow = $state<string | null>(null);
   let saving = $state(false);
+
+  function originOf(url: string): string | null {
+    try {
+      return new URL(url).origin;
+    } catch {
+      return null;
+    }
+  }
+
+  // The server keeps a password for the address it was entered for.
+  const passwordKept = $derived(side === "server" && !!editing?.hasCredentials);
+  const sameAddress = $derived(
+    !!editing && originOf(formUrl.trim()) === originOf(editing.url),
+  );
 
   function hostOf(url: string): string {
     try {
@@ -71,6 +90,7 @@
     formUsername = "";
     formPassword = "";
     formError = "";
+    askToAllow = null;
     dialogOpen = true;
   }
 
@@ -84,6 +104,7 @@
     // The server never sends a password back; blank keeps it.
     formPassword = catalog.password ?? "";
     formError = "";
+    askToAllow = null;
     dialogOpen = true;
   }
 
@@ -118,6 +139,7 @@
         username: formUsername,
         password: formPassword,
       };
+      if (askToAllow) await outboundApi.allow(askToAllow);
       const saved = await saveCatalog(side, editing?.id ?? null, input);
       if (saved) {
         catalogs = editing
@@ -126,7 +148,10 @@
       }
       dialogOpen = false;
     } catch (err) {
-      formError = (err as Error).message;
+      const blocked = blockedIn(err);
+      if (blocked?.host && blocked.reason === "private")
+        askToAllow = blocked.host;
+      else formError = (err as Error).message;
     } finally {
       saving = false;
     }
@@ -269,6 +294,7 @@
         <Input
           id="catalog-url"
           bind:value={formUrl}
+          oninput={() => (askToAllow = null)}
           placeholder={side === "device"
             ? m.catalogs_url_placeholder()
             : m.catalogs_server_url_placeholder()}
@@ -309,12 +335,30 @@
           id="catalog-password"
           type="password"
           bind:value={formPassword}
-          placeholder={side === "server" && editing?.hasCredentials
-            ? m.catalogs_password_keep()
-            : m.catalogs_credentials_hint()}
+          placeholder={!passwordKept
+            ? m.catalogs_credentials_hint()
+            : sameAddress
+              ? m.catalogs_password_keep()
+              : m.catalogs_password_again()}
           autocomplete="off"
+          aria-describedby={side === "server" ? "catalog-account" : undefined}
         />
+        {#if side === "server"}
+          <p id="catalog-account" class="text-xs text-muted-foreground">
+            {m.catalogs_account_shared()}
+          </p>
+        {/if}
       </div>
+      {#if askToAllow}
+        <div class="rounded-xl bg-primary/10 p-4 text-sm" role="alert">
+          <p class="font-medium text-foreground">
+            {m.catalogs_private_title()}
+          </p>
+          <p class="text-muted-foreground mt-1">
+            {m.catalogs_private_admin({ host: askToAllow })}
+          </p>
+        </div>
+      {/if}
       {#if formError}
         <p class="text-sm text-red-600">{formError}</p>
       {/if}
@@ -325,7 +369,7 @@
           onclick={() => (dialogOpen = false)}>{m.common_cancel()}</Button
         >
         <Button type="submit" disabled={saving} class="rounded-xl">
-          {m.common_save()}
+          {askToAllow ? m.catalogs_private_allow_save() : m.common_save()}
         </Button>
       </Dialog.Footer>
     </form>

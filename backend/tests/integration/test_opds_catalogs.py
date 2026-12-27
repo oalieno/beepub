@@ -6,10 +6,10 @@ import io
 import httpx
 import pytest
 from PIL import Image
+from sqlalchemy import text
 
-from app.database import engine
-from app.routers import opds_catalogs
-from app.services.opds_fetch import OpdsFetcher
+from app import outbound
+from app.database import AsyncSessionLocal, engine
 from tests.factories.comic import build_cbz
 from tests.factories.epub import build_epub
 from tests.factories.fb2 import build_fb2, zipped
@@ -24,6 +24,30 @@ EPUB = build_epub(
     title="Lamplighter's Almanac",
     identifier="urn:uuid:5f8e2a70-0000-4000-8000-00000000cafe",
 )
+
+
+# What the hosts of these tests are called, and where they are.
+ADDRESSES = {
+    "books.example.org": "93.184.216.34",
+    "moved.example.org": "93.184.216.35",
+    "nas.lan": "192.168.1.10",
+    "other-nas.lan": "192.168.1.11",
+    "router.lan": "192.168.1.1",
+    "cloud.example": "169.254.169.254",
+}
+
+
+@pytest.fixture(autouse=True)
+def names(monkeypatch):
+    known = dict(ADDRESSES)
+
+    async def lookup(host: str, port: int) -> list[str]:
+        if host not in known:
+            raise httpx.ConnectError(f"No address found for {host}")
+        return [known[host]]
+
+    monkeypatch.setattr(outbound, "lookup", lookup)
+    return known
 
 
 @pytest.fixture
@@ -57,6 +81,10 @@ def upstream(monkeypatch):
             return httpx.Response(
                 200, content=b"\x89PNG", headers={"content-type": "image/png"}
             )
+        if path == "/elsewhere":
+            return httpx.Response(
+                302, headers={"location": "http://router.lan:8080/status"}
+            )
         if path == "/download/1":
             return httpx.Response(
                 200,
@@ -82,11 +110,9 @@ def upstream(monkeypatch):
             )
         return httpx.Response(404)
 
-    class Fetcher(OpdsFetcher):
-        def __init__(self, url, creds, block, transport=None):
-            super().__init__(url, creds, block, httpx.MockTransport(handler))
-
-    monkeypatch.setattr(opds_catalogs, "OpdsFetcher", Fetcher)
+    monkeypatch.setattr(
+        outbound, "wire", lambda _proxy=None: httpx.MockTransport(handler)
+    )
     yield seen
     assert set(pool_in_use) <= {0}, pool_in_use
 
@@ -196,6 +222,172 @@ async def test_image_proxy(admin_client, upstream):
         f"/api/opds-catalogs/{catalog['id']}/image", params={"url": ROOT + "/root"}
     )
     assert not_image.status_code == 415
+
+
+# --------------------------------------------------------------------------
+# The private network
+# --------------------------------------------------------------------------
+
+HOME = "http://nas.lan:8083/opds"
+ALLOWED = "/api/admin/outbound/allowed"
+
+
+async def test_a_private_catalog_is_saved_once_its_host_is_allowed(
+    admin_client, user_client, upstream
+):
+    body = {"name": "Calibre at home", "url": HOME}
+    asked = await admin_client.post("/api/opds-catalogs", json=body)
+    assert asked.status_code == 409
+    told = asked.json()
+    assert (told["code"], told["host"], told["reason"]) == (
+        "outbound_blocked",
+        "nas.lan",
+        "private",
+    )
+    assert (await admin_client.get("/api/opds-catalogs")).json() == []
+
+    allowed = await admin_client.post(ALLOWED, json={"entry": told["host"]})
+    assert allowed.json()["allowed"] == ["nas.lan"]
+    catalog = await _add(admin_client, url=HOME)
+    path = f"/api/opds-catalogs/{catalog['id']}"
+    feed = await user_client.get(f"{path}/feed")
+    assert feed.json() == {"url": HOME + "/root", "body": FEED}
+
+    # Taken off the list, it is out of reach at once.
+    await admin_client.delete(ALLOWED, params={"entry": "nas.lan"})
+    seen = len(upstream)
+    for client in (admin_client, user_client):
+        for call in (f"{path}/feed", f"{path}/image?url={HOME}/1.png"):
+            blocked = await client.get(call)
+            assert blocked.status_code == 403
+            assert blocked.json() == {
+                "code": "outbound_blocked",
+                "detail": "opds:blocked",
+                "host": "nas.lan",
+                "reason": "private",
+                "redirected": False,
+            }
+    assert len(upstream) == seen
+    noted = (await admin_client.get("/api/admin/outbound")).json()["blocked"]
+    assert [(n["host"], n["wanted_by"]) for n in noted] == [
+        ("nas.lan", [{"kind": "catalog", "name": "Harbour Stacks"}])
+    ]
+
+
+async def test_a_catalog_that_turned_private_is_blocked(admin_client, upstream, names):
+    # Not to be found when it was saved, as an old one may be.
+    del names["nas.lan"]
+    catalog = await _add(admin_client, url=HOME)
+    names["nas.lan"] = ADDRESSES["nas.lan"]
+    path = f"/api/opds-catalogs/{catalog['id']}/feed"
+    assert (await admin_client.get(path)).json()["reason"] == "private"
+    await admin_client.post(ALLOWED, json={"entry": "192.168.1.0/24"})
+    assert (await admin_client.get(path)).status_code == 200
+
+
+async def test_some_addresses_cannot_be_allowed(admin_client):
+    await admin_client.post(ALLOWED, json={"entry": "cloud.example"})
+    response = await admin_client.post(
+        "/api/opds-catalogs", json={"name": "x", "url": "http://cloud.example/opds"}
+    )
+    assert (response.status_code, response.json()["reason"]) == (409, "never")
+
+
+@pytest.mark.parametrize("home", [False, True])
+async def test_a_redirect_into_the_private_network_is_refused(
+    admin_client, user_client, upstream, home
+):
+    if home:
+        await admin_client.post(ALLOWED, json={"entry": "nas.lan"})
+    catalog = await _add(admin_client, **({"url": HOME} if home else {}))
+    base = "http://nas.lan:8083" if home else "https://books.example.org"
+    path = f"/api/opds-catalogs/{catalog['id']}/feed"
+    params = {"url": f"{base}/elsewhere"}
+    # An admin is told where it led; a reader is not.
+    for client, host in ((admin_client, "router.lan"), (user_client, None)):
+        response = await client.get(path, params=params)
+        told = response.json()
+        assert response.status_code == 403
+        assert (told["redirected"], told.get("host")) == (True, host)
+        assert host or "router" not in response.text
+    assert len(upstream) == 2
+
+
+# --------------------------------------------------------------------------
+# The account
+# --------------------------------------------------------------------------
+
+
+async def test_another_address_asks_for_the_password_again(admin_client, upstream):
+    catalog = await _add(admin_client, username="reader", password="s3cret")
+    path = f"/api/opds-catalogs/{catalog['id']}"
+    body = {"name": "x", "username": "reader"}
+    for url in (
+        "https://moved.example.org/opds",
+        "https://books.example.org:8443/opds",
+        "http://books.example.org/opds",
+    ):
+        refused = await admin_client.put(path, json={**body, "url": url})
+        assert refused.status_code == 400
+        assert refused.json()["code"] == "opds_password_again"
+    assert (await admin_client.get(path)).json()["url"] == ROOT
+
+    moved = {**body, "url": "https://moved.example.org/opds", "password": "new"}
+    assert (await admin_client.put(path, json=moved)).status_code == 200
+    await admin_client.get(f"{path}/feed")
+    expected = "Basic " + base64.b64encode(b"reader:new").decode()
+    assert upstream[-1].headers["authorization"] == expected
+
+
+async def test_an_account_typed_into_the_url_is_not_shown(
+    admin_client, user_client, upstream
+):
+    catalog = await _add(
+        admin_client, url="https://ann%40home:hush%21@books.example.org/opds"
+    )
+    assert (catalog["url"], catalog["username"]) == (ROOT, "ann@home")
+    path = f"/api/opds-catalogs/{catalog['id']}"
+    for call in ("/api/opds-catalogs", path, f"{path}/feed"):
+        assert "hush" not in (await user_client.get(call)).text
+    expected = "Basic " + base64.b64encode(b"ann@home:hush!").decode()
+    assert upstream[-1].headers["authorization"] == expected
+
+
+async def test_an_account_stored_in_a_url_is_not_shown_either(
+    admin_client, user_client, upstream
+):
+    """As catalogs were saved before."""
+    catalog = await _add(admin_client)
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            text(
+                "UPDATE opds_catalogs"
+                " SET url = 'https://ann:p%40ss@books.example.org/opds'"
+            )
+        )
+        await db.commit()
+    path = f"/api/opds-catalogs/{catalog['id']}"
+    shown = (await user_client.get(path)).json()
+    assert (shown["url"], shown["username"], shown["has_credentials"]) == (
+        ROOT,
+        None,
+        True,
+    )
+    for call in ("/api/opds-catalogs", f"{path}/feed"):
+        assert "ss@" not in (await user_client.get(call)).text
+    expected = "Basic " + base64.b64encode(b"ann:p@ss").decode()
+    assert upstream[-1].headers["authorization"] == expected
+
+    # Saving it as shown keeps the account.
+    body = {"name": "x", "url": ROOT, "username": "ann"}
+    assert (await admin_client.put(path, json=body)).status_code == 200
+    await admin_client.get(f"{path}/feed")
+    assert upstream[-1].headers["authorization"] == expected
+
+
+# --------------------------------------------------------------------------
+# Import
+# --------------------------------------------------------------------------
 
 
 async def test_import_adds_the_book_once(admin_client, upstream):

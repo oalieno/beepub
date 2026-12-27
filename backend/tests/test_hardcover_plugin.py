@@ -81,7 +81,7 @@ def _plugin() -> HardcoverPlugin:
 
 
 def test_pick_resolves_the_slug_itself(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", BySlugClient)
+    monkeypatch.setattr("app.outbound.client", BySlugClient)
 
     record = asyncio.run(
         _plugin().resolve(BookQuery(url=SLUG, title="世界上最透明的故事"))
@@ -101,7 +101,7 @@ def test_pick_resolves_the_slug_itself(monkeypatch):
 
 
 def test_full_url_strips_prefix_before_lookup(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", BySlugClient)
+    monkeypatch.setattr("app.outbound.client", BySlugClient)
 
     record = asyncio.run(
         _plugin().resolve(BookQuery(url=f"https://hardcover.app/books/{SLUG}"))
@@ -112,7 +112,7 @@ def test_full_url_strips_prefix_before_lookup(monkeypatch):
 
 
 def test_unknown_slug_returns_bare_record_not_a_guess(monkeypatch):
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", BySlugClient)
+    monkeypatch.setattr("app.outbound.client", BySlugClient)
 
     record = asyncio.run(_plugin().resolve(BookQuery(url="some-vanished-slug")))
 

@@ -37,6 +37,7 @@ from app.deps import get_current_user, require_admin
 from app.models.book import Book
 from app.models.reading import Highlight
 from app.models.user import User, UserRole
+from app.outbound import Blocked
 from app.schemas.book import (
     BookCoverUpdate,
     BookOut,
@@ -61,6 +62,7 @@ from app.services.epub_parser import parse_epub_metadata
 from app.services.ingest import (
     require_upload_permission,
 )
+from app.services.outbound_access import blocked_error, get_allowlist, note_blocked
 from app.services.partial_md5 import compute_partial_md5
 from app.services.pdf_pages import PDF_ENTRY, PdfError, device_copy
 from app.services.storage import (
@@ -505,7 +507,12 @@ async def update_book_cover(
         raise HTTPException(status_code=422, detail="cover url host is not allowed")
     dest = get_cover_path(book_id)
     tmp = f"{dest}.tmp-{uuid.uuid4().hex[:8]}"
-    if not await download_cover(body.url, tmp):
+    try:
+        downloaded = await download_cover(body.url, tmp, await get_allowlist(db))
+    except Blocked as exc:
+        await note_blocked(exc, "cover")
+        raise blocked_error(exc) from None
+    if not downloaded:
         raise HTTPException(status_code=502, detail="Cover download failed")
     place_cover(tmp, dest)
     book.cover_path = dest

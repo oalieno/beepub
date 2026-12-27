@@ -135,7 +135,7 @@ async def test_cover_url_host_allowlist(admin_client):
 async def test_isbn_lookup_returns_per_source_results(admin_client, monkeypatch):
     from app.plugins.metadata import BookRecord
 
-    async def fake_lookup_all(query, settings: dict, *, resolver=None):
+    async def fake_lookup_all(query, settings: dict, *, resolver=None, on_blocked=None):
         assert query.isbn == "9789571234567"
         return [
             (
@@ -182,13 +182,13 @@ async def test_isbn_lookup_returns_per_source_results(admin_client, monkeypatch)
 
 
 async def test_lookup_empty_is_still_200_and_no_clues_is_422(admin_client, monkeypatch):
-    async def fake_lookup_all(query, settings: dict, *, resolver=None):
+    async def fake_lookup_all(query, settings: dict, *, resolver=None, on_blocked=None):
         return []
 
     monkeypatch.setattr("app.routers.book_metadata.lookup_all", fake_lookup_all)
     response = await admin_client.get("/api/books/metadata-lookup?isbn=0000000000")
     assert response.status_code == 200
-    assert response.json() == {"results": [], "covers": []}
+    assert response.json() == {"results": [], "covers": [], "blocked": []}
 
     response = await admin_client.get("/api/books/metadata-lookup")
     assert response.status_code == 422
@@ -199,7 +199,7 @@ async def test_lookup_accepts_title_and_url_clues(admin_client, monkeypatch):
 
     seen_queries = []
 
-    async def fake_lookup_all(query, settings: dict, *, resolver=None):
+    async def fake_lookup_all(query, settings: dict, *, resolver=None, on_blocked=None):
         seen_queries.append(query)
         return [("readmoo", BookRecord(title="神", description="全文"))]
 
@@ -223,7 +223,7 @@ async def test_lookup_accepts_title_and_url_clues(admin_client, monkeypatch):
 async def test_metadata_search_lists_per_source_candidates(admin_client, monkeypatch):
     from app.plugins.metadata import SearchCandidate
 
-    async def fake_search_all(query, settings: dict):
+    async def fake_search_all(query, settings: dict, *, on_blocked=None):
         assert query.title == "神"
         assert query.authors == ["董啟章"]
         return [
@@ -268,7 +268,7 @@ async def test_lookup_pick_resolves_on_the_owning_plugin_only(
 
     picks = []
 
-    async def fake_resolve_one(plugin, query, *, resolver=None):
+    async def fake_resolve_one(plugin, query, *, resolver=None, on_blocked=None):
         picks.append((plugin.name, query))
         return BookRecord(title="神", description="全文")
 
@@ -300,7 +300,7 @@ async def test_lookup_pick_resolves_on_the_owning_plugin_only(
 async def test_lookup_pick_rejects_bad_source_and_foreign_ref(
     admin_client, monkeypatch
 ):
-    async def fake_resolve_one(plugin, query, *, resolver=None):
+    async def fake_resolve_one(plugin, query, *, resolver=None, on_blocked=None):
         raise AssertionError("invalid picks must not resolve")
 
     monkeypatch.setattr("app.routers.book_metadata.resolve_one", fake_resolve_one)

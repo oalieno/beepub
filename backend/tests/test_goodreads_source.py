@@ -77,7 +77,7 @@ def test_build_queries_strips_square_bracket_subtitle():
 
 def test_search_falls_back_to_title_only(monkeypatch):
     FakeAsyncClient.requests = []
-    monkeypatch.setattr("app.plugins.metadata.base.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.outbound.client", FakeAsyncClient)
 
     plugin = GoodreadsPlugin()
     candidates = asyncio.run(

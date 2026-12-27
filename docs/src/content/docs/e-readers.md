@@ -91,9 +91,29 @@ Everyone on the server can browse these catalogs. Importing needs the **Upload
 EPUBs** permission. The formats are the same as for uploads: EPUB, PDF, MOBI,
 AZW3, FB2, TXT, CBZ, CBR and CB7.
 
-If the server can be reached from the internet, turn on **Block catalogs on the
-private network** under **Admin → Settings**, so that a catalog cannot reach
-addresses on the server's own network.
+### Accounts
+
+The username and password you save with a catalog are in effect lent to everyone
+on the server: they all browse the catalog with that account. Use an account with
+as few rights as possible, not an administrator's. To readers, BeePub shows only
+that the catalog signs in, not as whom.
+
+Some servers, such as Kavita, put a key in the feed URL instead. Everyone who can
+browse the catalog can see such a key.
+
+If you change a catalog to another address, enter its password again.
+
+### Catalogs on your own network
+
+By default the server connects to public addresses only. When you save a catalog
+on your own network, such as calibre-web on your NAS, BeePub asks you first:
+select **Allow and save**, and its host is added to the list under **Admin →
+Settings → Private network**. The same button is on the page of a catalog that is
+blocked. See [Connections to your own network](/reverse-proxy/#connections-to-your-own-network).
+
+If a catalog redirects the server to another host on the private network, BeePub
+names that host. Allow it only if you know it, or enter the new address as the
+feed URL if the catalog has moved there.
 
 ## The app without a server
 

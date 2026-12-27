@@ -112,6 +112,21 @@
         "title": "AllJobsResponse",
         "type": "object"
       },
+      "AllowIn": {
+        "properties": {
+          "entry": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Entry",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry"
+        ],
+        "title": "AllowIn",
+        "type": "object"
+      },
       "ApiTokenCreate": {
         "properties": {
           "name": {
@@ -230,6 +245,73 @@
           "username"
         ],
         "title": "ApiTokenVerifyOut",
+        "type": "object"
+      },
+      "BlockedHost": {
+        "properties": {
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Addresses",
+            "type": "array"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "wanted_by": {
+            "items": {
+              "$ref": "#/components/schemas/WantedBy"
+            },
+            "title": "Wanted By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "host",
+          "reason",
+          "addresses",
+          "wanted_by",
+          "at"
+        ],
+        "title": "BlockedHost",
+        "type": "object"
+      },
+      "BlockedSource": {
+        "description": "A source that was not asked: the server may not connect to a host it\nneeds.",
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "label",
+          "host",
+          "reason"
+        ],
+        "title": "BlockedSource",
         "type": "object"
       },
       "Body_login_api_auth_login_post": {
@@ -3581,6 +3663,14 @@
       "IsbnLookupOut": {
         "description": "Per-source fan-out results for the add-physical-book form.\n`results` holds sources that located the book (registry order);\n`covers` holds every distinct cover candidate, best-priority first.",
         "properties": {
+          "blocked": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BlockedSource"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
           "covers": {
             "default": [],
             "items": {
@@ -3722,6 +3812,14 @@
           "blocked_label": {
             "title": "Blocked Label",
             "type": "string"
+          },
+          "blocked_sources": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BlockedSource"
+            },
+            "title": "Blocked Sources",
+            "type": "array"
           },
           "description": {
             "title": "Description",
@@ -4291,6 +4389,14 @@
       },
       "MetadataSearchOut": {
         "properties": {
+          "blocked": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BlockedSource"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
           "candidates": {
             "default": [],
             "items": {
@@ -4431,6 +4537,16 @@
       "MetadataSourceStats": {
         "description": "Operational health of one source: archive tallies from\nexternal_metadata plus the Redis health hash and cooldown flag.",
         "properties": {
+          "blocked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockedHost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "books_found": {
             "default": 0,
             "title": "Books Found",
@@ -4587,6 +4703,30 @@
           }
         },
         "title": "NotesUpdate",
+        "type": "object"
+      },
+      "OutboundAccessOut": {
+        "properties": {
+          "allowed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed",
+            "type": "array"
+          },
+          "blocked": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedHost"
+            },
+            "title": "Blocked",
+            "type": "array"
+          }
+        },
+        "required": [
+          "allowed",
+          "blocked"
+        ],
+        "title": "OutboundAccessOut",
         "type": "object"
       },
       "PaginatedBooksWithInteraction": {
@@ -5250,6 +5390,15 @@
         },
         "title": "ReadingStatusUpdate",
         "type": "object"
+      },
+      "Reason": {
+        "enum": [
+          "private",
+          "never",
+          "plain"
+        ],
+        "title": "Reason",
+        "type": "string"
       },
       "RecapOut": {
         "description": "Chapter summaries strictly before the reader's current position.\n\nhas_any says whether the book has summarized content at all, so the\nUI can tell \"nothing generated yet\" from \"you're still at the start\".\ngenerating means a position-bounded summarize run was enqueued for\nthe missing sections — poll for them.",
@@ -6461,6 +6610,35 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "WantedBy": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "catalog",
+              "cover",
+              "source"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "WantedBy",
+        "type": "object"
+      },
       "WorkBookBrief": {
         "properties": {
           "cover_path": {
@@ -7554,6 +7732,171 @@
           }
         },
         "summary": "Get Llm Usage",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/outbound": {
+      "get": {
+        "operationId": "get_outbound_access_api_admin_outbound_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundAccessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Outbound Access",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/outbound/allowed": {
+      "delete": {
+        "operationId": "disallow_host_api_admin_outbound_allowed_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entry",
+            "required": true,
+            "schema": {
+              "maxLength": 300,
+              "title": "Entry",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundAccessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disallow Host",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "allow_host_api_admin_outbound_allowed_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllowIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundAccessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allow Host",
         "tags": [
           "admin"
         ]

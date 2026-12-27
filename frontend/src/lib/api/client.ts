@@ -250,8 +250,10 @@ async function send(
 
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
+    let answer: unknown;
     try {
-      message = errorMessage(await res.json()) ?? message;
+      answer = await res.json();
+      message = errorMessage(answer as object) ?? message;
     } catch {
       // ignore
     }
@@ -265,9 +267,14 @@ async function send(
     }
 
     // Callers that need to react to specific statuses (e.g. the sync
-    // engine unlinking on 404) get it alongside the translated message.
-    const error = new Error(message) as Error & { status?: number };
+    // engine unlinking on 404) get it alongside the translated message,
+    // and what else the answer said.
+    const error = new Error(message) as Error & {
+      status?: number;
+      body?: unknown;
+    };
     error.status = res.status;
+    error.body = answer;
     throw error;
   }
   return res;

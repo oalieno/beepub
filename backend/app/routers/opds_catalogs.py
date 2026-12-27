@@ -17,11 +17,11 @@ from urllib.parse import unquote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import errors
+from app import errors, outbound
 from app.database import get_db
 from app.deps import get_current_user, require_admin
 from app.models.book import Book
@@ -43,10 +43,11 @@ from app.services.opds_fetch import (
     Credentials,
     OpdsFetcher,
     OpdsFetchError,
-    is_http_url,
+    origin,
+    parse_url,
 )
+from app.services.outbound_access import blocked_error, get_allowlist, note_blocked
 from app.services.partial_md5 import compute_partial_md5
-from app.services.settings import get_setting
 from app.services.storage import COVER_MAX_WIDTH, MAX_UPLOAD_SIZE, get_book_path
 
 router = APIRouter(prefix="/api/opds-catalogs", tags=["opds-catalogs"])
@@ -55,6 +56,7 @@ FEED_ACCEPT = (
     "application/atom+xml;profile=opds-catalog, application/atom+xml, "
     "application/opensearchdescription+xml, application/xml;q=0.9, */*;q=0.8"
 )
+
 
 # Acquisition types we ingest, by the suffix the upload path dispatches on.
 _TYPE_SUFFIXES = {
@@ -105,9 +107,30 @@ class CatalogIn(BaseModel):
         # As entered: trailing slashes are significant on some servers
         # (Gutenberg's .opds/ endpoints 403 without one).
         value = value.strip()
-        if not is_http_url(value):
+        if parse_url(value) is None:
             raise ValueError("url must be an http(s) URL")
         return value
+
+    @model_validator(mode="after")
+    def _account_out_of_the_url(self) -> "CatalogIn":
+        """An account typed into the URL goes where accounts go: every
+        reader is shown the URL."""
+        self.url, username, password = split_account(self.url)
+        if username and not self.username:
+            if len(username) > 255:
+                raise ValueError("the username in the url is too long")
+            self.username, self.password = username, password
+        return self
+
+
+def split_account(url: str) -> tuple[str, str | None, str | None]:
+    """A URL without the account in it, and that account."""
+    parsed = parse_url(url)
+    if parsed is None or not parsed.userinfo:
+        return url, None, None
+    # (Only that part is taken out; the rest stays as entered.)
+    bare = re.sub(r"^([^/?#]*//)[^/?#]*@", r"\1", url)
+    return bare, parsed.username or None, parsed.password or None
 
 
 class FeedOut(BaseModel):
@@ -129,13 +152,23 @@ class ImportOut(BaseModel):
     book: BookOut
 
 
+def _stored(catalog: OpdsCatalog) -> tuple[str, str | None, str | None]:
+    """A catalog's URL and account. One saved before accounts were taken out
+    of the URL has its account there."""
+    url, username, password = split_account(catalog.url)
+    if catalog.username:
+        return url, catalog.username, catalog.password
+    return url, username, password
+
+
 def _out(catalog: OpdsCatalog, user: User) -> CatalogOut:
+    url, username, _ = _stored(catalog)
     return CatalogOut(
         id=catalog.id,
         name=catalog.name,
-        url=catalog.url,
-        username=catalog.username if user.role == UserRole.admin else None,
-        has_credentials=bool(catalog.username),
+        url=url,
+        username=username if user.role == UserRole.admin else None,
+        has_credentials=bool(username),
     )
 
 
@@ -153,30 +186,40 @@ async def _fetcher(db: AsyncSession, catalog: OpdsCatalog) -> OpdsFetcher:
     drained the pool, and when the catalog is this server's own /opds
     (whose Basic auth needs a connection too) it deadlocked outright. The
     session takes a fresh connection if the request uses it again."""
-    block = await get_setting(db, "opds_block_private_network") == "true"
-    creds = (
-        Credentials(catalog.username, catalog.password or "")
-        if catalog.username
-        else None
-    )
-    fetcher = OpdsFetcher(catalog.url, creds, block)
+    url, username, password = _stored(catalog)
+    creds = Credentials(username, password or "") if username else None
+    fetcher = OpdsFetcher(url, creds, await get_allowlist(db))
     await db.close()
     return fetcher
 
 
-def _fetch_failed(exc: OpdsFetchError) -> HTTPException:
+async def _fetch_failed(
+    exc: OpdsFetchError, catalog_name: str, user: User
+) -> HTTPException:
     """The upstream failure as our own status, with its kind in detail so
-    the client can tell a wrong password from a dead server."""
+    the client can tell a wrong password from a dead server. Of a redirect
+    that was blocked, only an admin is told where it led."""
+    if exc.blocked:
+        await note_blocked(exc.blocked, "catalog", catalog_name)
+        about = {"reason": exc.blocked.reason, "redirected": exc.redirected}
+        if user.role == UserRole.admin or not exc.redirected:
+            about["host"] = exc.blocked.host
+        return blocked_error(exc.blocked, detail="opds:blocked", about=about)
+    # (A 401 would read as our own session expiring.)
     code = {
-        "auth": status.HTTP_401_UNAUTHORIZED,
-        "blocked": status.HTTP_403_FORBIDDEN,
+        "outside": status.HTTP_403_FORBIDDEN,
         "too_large": status.HTTP_413_CONTENT_TOO_LARGE,
     }.get(exc.kind, status.HTTP_502_BAD_GATEWAY)
-    # A bare 401 would read as our own session expiring; the client keys
-    # on the detail instead.
-    if code == status.HTTP_401_UNAUTHORIZED:
-        code = status.HTTP_502_BAD_GATEWAY
     return HTTPException(status_code=code, detail=f"opds:{exc.kind}")
+
+
+async def _demand_reachable(db: AsyncSession, url: str) -> None:
+    """A catalog the server may not connect to is not saved: the admin is
+    told, and can allow its host first."""
+    try:
+        await outbound.check(url, await get_allowlist(db))
+    except outbound.Blocked as exc:
+        raise blocked_error(exc, status_code=status.HTTP_409_CONFLICT) from None
 
 
 @router.get("", response_model=list[CatalogOut])
@@ -203,6 +246,7 @@ async def create_catalog(
     current_user: Annotated[User, Depends(require_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    await _demand_reachable(db, body.url)
     username = (body.username or "").strip() or None
     catalog = OpdsCatalog(
         name=body.name.strip(),
@@ -224,13 +268,23 @@ async def update_catalog(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     catalog = await _get(db, catalog_id)
+    old_url, _, password = _stored(catalog)
+    username = (body.username or "").strip() or None
+    if not username:
+        password = None
+    elif body.password is not None:
+        password = body.password
+    elif password:
+        # The password was entered for the server that was there: it does not
+        # follow to another one unasked.
+        before, now = parse_url(old_url), parse_url(body.url)
+        if not before or not now or origin(before) != origin(now):
+            raise errors.OPDS_PASSWORD_AGAIN()
+    await _demand_reachable(db, body.url)
     catalog.name = body.name.strip()
     catalog.url = body.url
-    catalog.username = (body.username or "").strip() or None
-    if not catalog.username:
-        catalog.password = None
-    elif body.password is not None:
-        catalog.password = body.password
+    catalog.username = username
+    catalog.password = password
     await db.commit()
     await db.refresh(catalog)
     return _out(catalog, current_user)
@@ -257,9 +311,10 @@ async def fetch_feed(
     catalog = await _get(db, catalog_id)
     fetcher = await _fetcher(db, catalog)
     try:
-        result = await fetcher.fetch(url or catalog.url, FEED_MAX_BYTES, FEED_ACCEPT)
+        root = _stored(catalog)[0]
+        result = await fetcher.fetch(url or root, FEED_MAX_BYTES, FEED_ACCEPT)
     except OpdsFetchError as exc:
-        raise _fetch_failed(exc) from exc
+        raise await _fetch_failed(exc, catalog.name, current_user) from exc
     # Only feeds go back to the client: the catalog's credentials may open
     # more of its host than the catalog (an admin page served as HTML).
     # "opds:parse" is what an HTML answer is to the client — a bare origin
@@ -292,7 +347,7 @@ async def fetch_image(
     try:
         result = await fetcher.fetch(url, IMAGE_MAX_BYTES, "image/*")
     except OpdsFetchError as exc:
-        raise _fetch_failed(exc) from exc
+        raise await _fetch_failed(exc, catalog.name, current_user) from exc
     content_type = result.content_type.split(";")[0].strip().lower()
     if not content_type.startswith("image/") or content_type == "image/svg+xml":
         raise HTTPException(status_code=415, detail="Not an image")
@@ -381,7 +436,7 @@ async def import_book(
         try:
             result = await fetcher.download(body.url, tmp, MAX_UPLOAD_SIZE)
         except OpdsFetchError as exc:
-            raise _fetch_failed(exc) from exc
+            raise await _fetch_failed(exc, catalog.name, current_user) from exc
         name = _filename(result.content_disposition)
         suffix = _suffix(body.type, result.content_type, name, result.url)
         if suffix is None:

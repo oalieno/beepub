@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.models.reading import ReadingStatus
 from app.models.tag import TagCategory
+from app.outbound import Reason
 
 
 class BookTagNested(BaseModel):
@@ -215,8 +216,19 @@ class MetadataSearchCandidate(BaseModel):
     cover_url: str | None = None
 
 
+class BlockedSource(BaseModel):
+    """A source that was not asked: the server may not connect to a host it
+    needs."""
+
+    source: str
+    label: str
+    host: str
+    reason: Reason
+
+
 class MetadataSearchOut(BaseModel):
     candidates: list[MetadataSearchCandidate] = []
+    blocked: list[BlockedSource] = []
 
 
 class IsbnSourceResult(BaseModel):
@@ -251,6 +263,7 @@ class IsbnLookupOut(BaseModel):
 
     results: list[IsbnSourceResult] = []
     covers: list[IsbnCoverCandidate] = []
+    blocked: list[BlockedSource] = []
 
 
 class SeriesBookBrief(BaseModel):
