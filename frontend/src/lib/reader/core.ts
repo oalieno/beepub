@@ -2140,13 +2140,20 @@ export class ReaderCore {
     const book = this.book;
     const section = book?.sections[index];
     doc.addEventListener("click", (e) => {
-      const a = (e.target as Element | null)?.closest?.("a[href]");
+      // Whatever the browser would follow: a link, an area of a picture,
+      // a link in an SVG that names its target the old way.
+      const a = (e.target as Element | null)?.closest?.("a, area");
       if (!a) return;
       e.preventDefault();
-      const raw = a.getAttribute("href") ?? "";
+      const raw =
+        a.getAttribute("href") ??
+        a.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+      if (raw === null) return;
       const href = section?.resolveHref?.(raw) ?? raw;
       if (book?.isExternal?.(href)) {
-        globalThis.open(raw, "_blank");
+        // (Not `javascript:`, nor an address that opens another app.)
+        if (/^(https?|mailto|tel):/i.test(raw.trim()))
+          globalThis.open(raw.trim(), "_blank", "noopener");
         return;
       }
       if (

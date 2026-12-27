@@ -45,21 +45,22 @@ const ALLOWED_TAGS = [
   "ul",
 ];
 
-const ALLOWED_ATTR = [
-  "href",
-  "title",
-  "alt",
-  "src",
-  "class",
-  "id",
-  "lang",
-  "dir",
-];
+// (Not `class` or `id`: with the app's own class names, a link in a book's
+// description can be laid over the whole page.)
+const ALLOWED_ATTR = ["href", "title", "alt", "src", "lang", "dir"];
 
 // A picture on another site is not fetched (see outside.ts). It leaves no
 // broken frame behind. (There is no document to clean on the server.)
 if (DOMPurify.isSupported)
   DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+    // Another site opens beside the app, and does not get hold of it.
+    if (
+      node.localName === "a" &&
+      isOutside(node.getAttribute("href") ?? "", window.location.href)
+    ) {
+      node.setAttribute("target", "_blank");
+      node.setAttribute("rel", "noopener noreferrer");
+    }
     if (
       node.localName === "img" &&
       isOutside(node.getAttribute("src") ?? "", window.location.href)

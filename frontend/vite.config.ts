@@ -96,6 +96,9 @@ export default defineConfig({
           "worker-src": ["self"],
           "object-src": ["none"],
           "base-uri": ["self"],
+          // The only frames are the reader's, and a book's page is a blob.
+          // A link in it that got past the reader leads its frame nowhere.
+          "frame-src": ["blob:"],
         },
       },
 

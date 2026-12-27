@@ -73,7 +73,7 @@ export function bookFile(mediaType: string): BookFile {
  *  the same thing in every browser. */
 function policy(): string {
   const own = window.location.origin;
-  return `default-src ${own} blob: data: 'unsafe-inline'; script-src 'none'; object-src 'none'`;
+  return `default-src ${own} blob: data: 'unsafe-inline'; script-src 'none'; object-src 'none'; frame-src blob:`;
 }
 
 const outside = (url: string) => isOutside(url, window.location.href);
@@ -82,19 +82,26 @@ const outside = (url: string) => isOutside(url, window.location.href);
 function keepHere(doc: Document) {
   for (const node of Array.from(doc.childNodes))
     if (node.nodeType === Node.PROCESSING_INSTRUCTION_NODE) {
-      const said = (name: string) =>
-        new RegExp(`\\b${name}\\s*=\\s*(["'])(.*?)\\1`).exec(
-          node.nodeValue ?? "",
-        )?.[2];
+      // (Read as the browser reads it: as the attributes of an element.)
+      const read = new DOMParser().parseFromString(
+        `<said ${node.nodeValue ?? ""}/>`,
+        "text/xml",
+      ).documentElement;
+      const said = (name: string) => read.getAttribute(name);
       const href = said("href");
       // (A stylesheet that is not CSS is XSLT: a program that writes
       // another document in this one's place.)
       if (
+        read.localName !== "said" ||
+        read.firstChild || // The parser's word that it could not be read.
         (href && outside(href)) ||
         !/^(text\/css)?$/i.test(said("type") ?? "")
       )
         node.remove();
     }
+  // (A connection made ahead of time is not a load, and no policy's.)
+  for (const link of Array.from(doc.querySelectorAll("link[href]")))
+    if (outside(link.getAttribute("href") ?? "")) link.removeAttribute("href");
   for (const meta of Array.from(doc.querySelectorAll("meta[http-equiv]")))
     if (/^\s*refresh\s*$/i.test(meta.getAttribute("http-equiv") ?? ""))
       meta.removeAttribute("http-equiv");
@@ -228,13 +235,13 @@ export function inert(
     meta.setAttribute("content", policy());
     head.insertBefore(meta, head.firstChild);
   } else if (!keepHarmless(doc)) return { data: "", type };
-  return {
-    data:
-      file.kind === "html"
-        ? `<!DOCTYPE html>${doc.documentElement.outerHTML}`
-        : new XMLSerializer().serializeToString(doc),
-    type,
-  };
+  const made =
+    file.kind === "html"
+      ? `<!DOCTYPE html>${doc.documentElement.outerHTML}`
+      : new XMLSerializer().serializeToString(doc);
+  // It is UTF-8, which the mark in front says over anything the document
+  // says of itself: read in another encoding, the policy may not be there.
+  return { data: `\uFEFF${made}`, type };
 }
 
 interface TransformDetail {
