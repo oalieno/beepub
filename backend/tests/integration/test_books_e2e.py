@@ -147,3 +147,11 @@ async def test_recap_shows_only_read_chapters(admin_client, user_client, library
     assert resp.status_code == 200
     resp = await user_client.get(f"/api/books/{book_id}/recap?cfi=epubcfi(/6/8!/4/2)")
     assert resp.status_code == 403
+
+
+async def test_a_question_without_an_ai_leaves_nothing(admin_client, library_id):
+    book = await upload(admin_client, library_id, build_epub())
+    url = f"/api/books/{book['id']}/companion"
+    response = await admin_client.post(url, json={"message": "Who is he?"})
+    assert response.status_code == 503, response.text
+    assert (await admin_client.get(url)).json() == []

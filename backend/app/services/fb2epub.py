@@ -1029,21 +1029,6 @@ def _last(el: etree._Element) -> etree._Element | None:
     return next(el.iterchildren(reversed=True), None)
 
 
-def _write(out: etree._Element, text: str | None, as_typed: bool = False) -> None:
-    """Add text at the end of an element. The line breaks and runs of
-    blanks in a file are how it was typed, not what it says; in code they
-    are."""
-    if not text:
-        return
-    if not as_typed:
-        text = re.sub(r"[ \t\r\n]+", " ", text)
-    last = _last(out)
-    if last is None:
-        out.text = (out.text or "") + text
-    else:
-        last.tail = (last.tail or "") + text
-
-
 class _Text:
     """Writes the text of the book as XHTML."""
 
@@ -1052,6 +1037,48 @@ class _Text:
         self._pictures = pictures
         self._info = info
         self._in_notes = False
+        # Text on its way to one place: at the start of an element, or after
+        # its last child. It is put there in one go. (Each time lxml is given
+        # a text it takes a copy: with a thousand pieces, a thousand times.)
+        self._out: etree._Element | None = None
+        self._after: etree._Element | None = None
+        self._pieces: list[str] = []
+        self._blank = True  # nothing but blanks there so far
+
+    def _write(
+        self, out: etree._Element, text: str | None, as_typed: bool = False
+    ) -> None:
+        """Add text at the end of an element. The line breaks and runs of
+        blanks in a file are how it was typed, not what it says; in code they
+        are."""
+        if not text:
+            return
+        if not as_typed:
+            text = re.sub(r"[ \t\r\n]+", " ", text)
+        last = _last(out)
+        if out is not self._out or last is not self._after:
+            self._put_text()
+            self._out, self._after = out, last
+            there = out.text if last is None else last.tail
+            self._blank = not (there or "").strip()
+        self._pieces.append(text)
+        self._blank = self._blank and not text.strip()
+
+    def _put_text(self) -> None:
+        """Put the text that is on its way in its place."""
+        text = "".join(self._pieces)
+        self._pieces.clear()
+        if not text or self._out is None:
+            return
+        if self._after is None:
+            self._out.text = (self._out.text or "") + text
+        else:
+            self._after.tail = (self._after.tail or "") + text
+
+    def _starts_with_text(self, el: etree._Element) -> bool:
+        if el is self._out and self._after is None:
+            return not self._blank
+        return bool((el.text or "").strip())
 
     def page(self, file: _File) -> bytes:
         language = self._info.language
@@ -1075,6 +1102,7 @@ class _Text:
                 self._notes(piece.section, body)
             else:
                 self._section(piece.section, body, piece.level, piece.whole)
+        self._put_text()
         return etree.tostring(
             html, encoding="utf-8", xml_declaration=True, doctype="<!DOCTYPE html>"
         )
@@ -1157,7 +1185,7 @@ class _Text:
         if text and text.strip():
             if line is None:
                 line = _add(out, "p")
-            _write(line, text)
+            self._write(line, text)
         return line
 
     def _title(self, source: etree._Element, out: etree._Element, level: int) -> None:
@@ -1172,7 +1200,7 @@ class _Text:
             line = self._put(source, out, "p", kind)
             self._inline(source, line)
             if source in self._links.backs:
-                _write(line, " ")
+                self._write(line, " ")
                 line.append(self._way_back(source))
         elif _shows_pictures(source):
             # Alone in its paragraph, a picture is an illustration.
@@ -1189,7 +1217,7 @@ class _Text:
         if _last(figure) is None:
             figure.getparent().remove(figure)
         elif caption.strip():
-            _write(_add(figure, "figcaption"), caption)
+            self._write(_add(figure, "figcaption"), caption)
 
     def _table(self, source: etree._Element, out: etree._Element) -> None:
         table = self._put(source, out, "table")
@@ -1243,6 +1271,7 @@ class _Text:
             head.text = number
         else:
             return
+        self._put_text()
         line = next(note.iterchildren(), None)
         if line is None or line.tag != _X + "p" or line.get("class"):
             line = _add(note, "p")
@@ -1271,12 +1300,12 @@ class _Text:
         self, source: etree._Element, out: etree._Element, as_typed: bool = False
     ) -> None:
         """Text with its inline markup."""
-        _write(out, source.text, as_typed)
+        self._write(out, source.text, as_typed)
         for child in source:
             self._inline_element(child, out, as_typed)
             # (Blanks between the paragraphs of a title are no text.)
             if _name(child) not in _LINES or (child.tail or "").strip():
-                _write(out, child.tail, as_typed)
+                self._write(out, child.tail, as_typed)
 
     def _inline_element(
         self, source: etree._Element, out: etree._Element, as_typed: bool = False
@@ -1294,7 +1323,7 @@ class _Text:
         else:
             # A paragraph inside a line, as in every title: a new line.
             block = name in _NAMES and name not in _INLINE_NAMES
-            if block and ((out.text or "").strip() or _last(out) is not None):
+            if block and (_last(out) is not None or self._starts_with_text(out)):
                 _add(out, "br").tail = " "
             self._inline(source, self._plain(source, out), as_typed)
 

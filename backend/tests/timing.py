@@ -10,15 +10,15 @@ ENOUGH = 15  # seconds, for a machine much slower than ours
 
 
 @contextmanager
-def in_time():
+def in_time(enough: int = ENOUGH):
     """Stops what takes longer. (Python looks for signals in the middle of
     a regular expression too.)"""
 
     def stop(*_):
-        pytest.fail(f"Not done after {ENOUGH} s")
+        pytest.fail(f"Not done after {enough} s")
 
     before = signal.signal(signal.SIGALRM, stop)
-    signal.alarm(ENOUGH)
+    signal.alarm(enough)
     try:
         yield
     finally:

@@ -6,6 +6,8 @@ import asyncio
 import logging
 import re
 import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -261,7 +263,7 @@ async def _build_pdf_context(
     if not pages:
         # Not extracted yet — or there is no text up to here.
         try:
-            chunks = await asyncio.to_thread(
+            chunks = await _read_book(
                 extract_full_text, await contents_epub(book), 10_000_000
             )
             pages = [(chunk.spine_index, chunk.text) for chunk in reversed(chunks)]
@@ -271,6 +273,15 @@ async def _build_pdf_context(
         _pages_context(pages, current_page)
         or "(The book has no text up to the page the user is on.)"
     )
+
+
+# A book whose text is not in the database is read here, two at a time: it
+# can take long, and what serves the chapters is not to wait for it.
+_readers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="companion")
+
+
+async def _read_book[T](read: Callable[..., T], *args: object) -> T:
+    return await asyncio.get_running_loop().run_in_executor(_readers, read, *args)
 
 
 async def build_system_prompt(
@@ -297,8 +308,11 @@ async def build_system_prompt(
     # Fallback: raw text extraction (no chunks in DB yet)
     if not book_context:
         try:
-            book_context = extract_text_up_to(
-                await contents_epub(book), current_cfi, max_chars=FALLBACK_RAW_CHARS
+            book_context = await _read_book(
+                extract_text_up_to,
+                await contents_epub(book),
+                current_cfi,
+                FALLBACK_RAW_CHARS,
             )
         except Exception:
             logger.warning(f"Failed to extract text from book {book.id}", exc_info=True)
@@ -356,6 +370,9 @@ async def stream_companion_response(
     Returns (token_stream, conversation_id, user_message_id).
     The caller is responsible for saving the assistant message after streaming.
     """
+    # First of all: without a provider there is no answer to read for.
+    provider = get_companion_provider(await get_all_settings(db))
+
     # Save user message
     user_msg = CompanionMessage(
         conversation_id=conversation.id,
@@ -372,9 +389,6 @@ async def stream_companion_response(
 
     # Build chat messages
     chat_messages = build_chat_messages(conversation, user_message, selected_text)
-    # Stream from LLM (use DB settings)
-    db_settings = await get_all_settings(db)
-    provider = get_companion_provider(db_settings)
     llm_stream = await provider.chat_stream(chat_messages, system=system_prompt)
 
     return llm_stream, conversation.id, user_msg.id

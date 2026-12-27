@@ -1767,7 +1767,9 @@ class EpubReader(object):  # noqa: UP004
                 else:
                     prefix = None
 
-                add_item(t.nsmap.get(prefix, prefix), name, t.text, others)
+                # BeePub: (Not t.nsmap, here and below: it is made anew, of all
+                # the namespaces there are, each time it is asked for.)
+                add_item(nsmap.get(prefix, prefix), name, t.text, others)
             else:
                 tag = t.tag[t.tag.rfind("}") + 1 :]
 
@@ -1778,7 +1780,7 @@ class EpubReader(object):  # noqa: UP004
                         self.book.IDENTIFIER_ID = _id
 
                 others = attributes(t)
-                add_item(t.nsmap[t.prefix], tag, t.text, others)
+                add_item(etree.QName(t).namespace, tag, t.text, others)
 
         self.book.metadata = nsdict
 
