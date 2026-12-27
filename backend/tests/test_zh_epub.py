@@ -211,3 +211,48 @@ def test_language_follows_plainly_chinese_text(tmp_path):
     path = _book_file(tmp_path, "fr", "Le bateau attend la marée. ")
     assert book_language(["fr", "en"], path) == "fr"
     assert book_language([], path) is None
+
+
+def test_what_is_text_and_what_is_markup():
+    raw = (
+        "<body><p>软件 <!-- 软件 > --> <b title='软件'>头</b>发 <![CDATA[软件>]]>"
+        "<?x 软件>?></p></body><!-- 软件 --><p>软件 <b"
+    )
+    out, mapped = convert_document(raw, "s2tw")
+    assert out == (
+        "<body><p>軟件 <!-- 软件 > --> <b title='软件'>頭</b>髮 <![CDATA[软件>]]>"
+        "<?x 软件>?></p></body><!-- 软件 --><p>軟件 &lt;b"
+    )
+    assert mapped.old == "软件  头发 "
+
+
+def test_a_comment_without_an_end_is_a_tag():
+    raw = "<body>甲<!-- 软件 >乙<!-- 软件 --> 丙<!-- 软件 >丁<? 软件 >戊<!-- 软件"
+    assert convert_document(raw, "s2tw")[1].old == "甲 丙丁戊<!-- 软件"
+
+
+def test_the_series_of_a_package_in_any_quotes():
+    for tag, converted in (
+        (
+            "<opf:meta content='1' name = 'calibre:series'\n content = '软件'/>",
+            "<opf:meta content='1' name = 'calibre:series'\n content = '軟件'/>",
+        ),
+        (
+            '<meta content="软件" name="calibre:series"/>',
+            '<meta content="软件" name="calibre:series"/>',
+        ),
+        ('<meta name="cover" content="软件"/>', '<meta name="cover" content="软件"/>'),
+    ):
+        assert convert_opf(tag, "s2twp") == converted
+
+
+def test_a_run_without_punctuation_is_mapped_word_by_word():
+    words = ["他", "用", "U盘", "拷", "视频", "的", "时候", "软件", "坏", "了"] * 40
+    converted = [convert_mapped(word, "s2twp").new for word in words]
+    mapped = convert_mapped("".join(words), "s2twp")
+    assert mapped.new == "".join(converted)
+    old = new = 0
+    for before, after in zip(words, converted, strict=True):
+        assert mapped.pos[old] == new
+        old, new = old + len(before), new + len(after)
+    assert mapped.pos[old] == new == len(mapped.new)

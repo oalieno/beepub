@@ -62,6 +62,7 @@ from app.services.epub_parser import parse_epub_metadata
 from app.services.ingest import (
     require_upload_permission,
 )
+from app.services.markup import replace_tags
 from app.services.outbound_access import blocked_error, get_allowlist, note_blocked
 from app.services.partial_md5 import compute_partial_md5
 from app.services.pdf_pages import PDF_ENTRY, PdfError, device_copy
@@ -385,6 +386,15 @@ _PASSIVE_TYPE = re.compile(
 )
 
 
+_VOID_ELEMENT_RE = re.compile(
+    r"<(?:meta|link|br|hr|img|input|source|col|area|base|embed|track|wbr)\s[^>]*>"
+)
+
+
+def _self_closed(tag: re.Match[str]) -> str:
+    return tag[0] if tag[0].endswith("/>") else f"{tag[0][:-1]}/>"
+
+
 def _read_epub_entry(file_path: str, path: str) -> bytes:
     with zipfile.ZipFile(file_path, "r") as zf:
         try:
@@ -400,13 +410,7 @@ def _read_epub_entry(file_path: str, path: str) -> bytes:
     # Fix malformed XHTML: self-close void elements (e.g. <link ...> → <link .../>)
     if path.endswith((".xhtml", ".html", ".htm")):
         text = data.decode("utf-8", errors="replace")
-        text = re.sub(
-            r"<(meta|link|br|hr|img|input|source|col|area|base|embed|track|wbr)"
-            r"(\s[^>]*?)(?<!/)>",
-            r"<\1\2/>",
-            text,
-        )
-        data = text.encode("utf-8")
+        data = replace_tags(_VOID_ELEMENT_RE, _self_closed, text).encode("utf-8")
     return data
 
 

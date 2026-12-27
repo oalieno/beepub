@@ -329,9 +329,10 @@ def _shows_pictures(el: etree._Element) -> bool:
 def _href(el: etree._Element) -> str:
     """Where an <a> or an <image> points. The prefix of the attribute is
     any, and not always declared."""
-    for key, value in el.attrib.items():
+    # (Not items(): lxml looks up the value of each from the first one on.)
+    for key in el.keys():
         if re.split("[}:]", key)[-1] == "href":
-            return value.strip()
+            return el.get(key).strip()
     return ""
 
 
@@ -502,16 +503,16 @@ def _read_info(book: etree._Element, title_hint: str) -> _Info:
 
 
 def _people(about: etree._Element, role: str) -> list[str]:
-    names = []
+    names: dict[str, None] = {}  # each once, in order
     for person in about:
         if _name(person) != role:
             continue
         parts = ("first-name", "middle-name", "last-name")
         name = " ".join(filter(None, (_words(_find(person, part)) for part in parts)))
         name = name or _words(_find(person, "nickname"))
-        if name and name not in names:
-            names.append(name)
-    return names
+        if name:
+            names[name] = None
+    return list(names)
 
 
 def _language(value: str) -> str:

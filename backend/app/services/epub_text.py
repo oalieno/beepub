@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from lxml import html
 
+from app.services.markup import replace_tags
 from app.vendor.ebooklib import epub
 
 # Regex for CJK Unified Ideographs (common + extensions), Kana, Hangul
@@ -25,6 +26,8 @@ _CJK_RE = re.compile(
 
 # Non-CJK word boundary split (whitespace)
 _WORD_SPLIT_RE = re.compile(r"\S+")
+
+_TAG_RE = re.compile(r"<[^>]+>")
 
 
 @dataclass
@@ -43,7 +46,7 @@ def _html_to_text(content: bytes) -> str:
     except Exception:
         # Fallback: decode and strip tags with regex
         text = content.decode("utf-8", errors="ignore")
-        return re.sub(r"<[^>]+>", "", text)
+        return replace_tags(_TAG_RE, "", text)
 
 
 def _get_spine_items(book: epub.EpubBook) -> list[tuple[int, epub.EpubItem]]:

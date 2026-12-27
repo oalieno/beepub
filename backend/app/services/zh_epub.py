@@ -22,11 +22,13 @@ import posixpath
 import re
 import zipfile
 from array import array
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
 from lxml import etree
 
+from app.services.markup import attribute_values, body_of, replace_tags
 from app.services.zhconv import convert, convert_name
 
 _CONTAINER_NS = {"c": "urn:oasis:names:tc:opendocument:xmlns:container"}
@@ -34,12 +36,7 @@ _OPF_NS = {"opf": "http://www.idpf.org/2007/opf"}
 _XHTML_TYPES = {"application/xhtml+xml", "text/html"}
 _NCX_TYPE = "application/x-dtbncx+xml"
 
-# Markup the text scan steps over. Text between these is a text node.
-_MARKUP = re.compile(
-    r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<![A-Za-z][^>]*>|<[^>]*>",
-    re.S,
-)
-_TAG_NAME = re.compile(r"<\s*(/?)\s*([A-Za-z_][\w:.-]*)")
+_TAG_NAME = re.compile(r"<\s*(?:(/)\s*)?([A-Za-z_][\w:.-]*)")
 _LANG_ATTR = re.compile(r"""(\b(?:xml:)?lang\s*=\s*["'])zh(?:-[A-Za-z0-9]+)*(["'])""")
 _ENCODING = re.compile(rb"""<\?xml[^>]*encoding\s*=\s*["']([\w.-]+)["']""")
 # Conversion never reaches across punctuation or whitespace, so text is
@@ -52,6 +49,38 @@ QUOTE_CONTEXT = 48
 _MATCH_CONTEXT = 20
 
 
+def _markup(raw: str) -> Iterator[tuple[int, int]]:
+    """Where the markup is that the text scan steps over: tags, comments,
+    CDATA sections and declarations. Text between these is a text node."""
+    # What ends with something else than the next ">". One with no end is
+    # taken for a tag — and so are all that follow: none of those has an
+    # end either, which is looked for once and not from each of them.
+    ends = {"<!--": "-->", "<![CDATA[": "]]>", "<?": "?>"}
+    start = raw.find("<")
+    while start >= 0:
+        end = 0
+        for opening in [o for o in ends if raw.startswith(o, start)]:
+            close = raw.find(ends[opening], start + len(opening))
+            if close < 0:
+                del ends[opening]
+            else:
+                end = close + len(ends[opening])
+        end = end or raw.find(">", start) + 1
+        if not end:
+            return
+        yield start, end
+        start = raw.find("<", end)
+
+
+def _without_markup(raw: str) -> str:
+    kept = []
+    last = 0
+    for start, end in _markup(raw):
+        kept.append(raw[last:start])
+        last = end
+    return "".join([*kept, raw[last:]])
+
+
 @dataclass
 class Mapped:
     """A converted string and where each old position landed: ``pos[i]``
@@ -60,6 +89,58 @@ class Mapped:
     old: str
     new: str
     pos: array
+
+
+# Longer than a run is in prose. (Some books have no punctuation, or none
+# that is known here. The time difflib takes grows with the cube of the
+# length.)
+_LONG_RUN = 100
+# How far a rewritten word is looked past, before and after put together:
+# the longest OpenCC has is one of 14 characters that become 12.
+_WORD = 26
+
+
+def _steps(old: str, new: str) -> Iterator[tuple[int, int, int, int]]:
+    """Which piece of a run became which of the converted one: ``old[a:b]``
+    is ``new[c:d]``, for each (a, b, c, d) in order."""
+    if len(old) <= _LONG_RUN:
+        yield from _matched(old, new)
+        return
+    # Converted by its characters alone a run stays as long as it was, and
+    # is the new one but for the words that were rewritten: the two are read
+    # side by side, and after such a word from where they agree again.
+    plain = convert_name(old)
+    i = j = 0
+    while i < len(plain):
+        if plain[i : i + 1] == new[j : j + 1]:
+            yield i, i + 1, j, j + 1
+            i, j = i + 1, j + 1
+            continue
+        a, b = _rewritten(plain[i : i + _WORD + 2], new[j : j + _WORD + 2])
+        if not a + b:  # They do not, near here: the rest is one piece.
+            yield i, len(plain), j, len(new)
+            return
+        yield from _matched(plain[i : i + a], new[j : j + b], i, j)
+        i, j = i + a, j + b
+
+
+def _matched(
+    old: str, new: str, i: int = 0, j: int = 0
+) -> Iterator[tuple[int, int, int, int]]:
+    """The same by difflib, for two pieces that begin at ``i`` and ``j``."""
+    matcher = SequenceMatcher(None, old, new, autojunk=False)
+    for _, a, b, c, d in matcher.get_opcodes():
+        yield i + a, i + b, j + c, j + d
+
+
+def _rewritten(plain: str, new: str) -> tuple[int, int]:
+    """How many characters became how many, at the start of these two: the
+    fewest after which two characters, or both ends, are the same."""
+    for both in range(1, _WORD + 1):
+        for a in range(both + 1):
+            if plain[a : a + 2] == new[both - a : both - a + 2]:
+                return a, both - a
+    return 0, 0
 
 
 def convert_mapped(text: str, mode: str) -> Mapped:
@@ -80,8 +161,7 @@ def convert_mapped(text: str, mode: str) -> Mapped:
             for i in range(len(old)):
                 pos[start + i] = base + i
         else:
-            matcher = SequenceMatcher(None, old, new, autojunk=False)
-            for _, i1, i2, j1, j2 in matcher.get_opcodes():
+            for i1, i2, j1, j2 in _steps(old, new):
                 span = i2 - i1
                 for k in range(span):
                     pos[start + i1 + k] = base + j1 + (k * (j2 - j1)) // span
@@ -143,13 +223,13 @@ def convert_document(
         else:
             outside.append((start, end, value))
 
-    for markup in _MARKUP.finditer(raw):
-        text_run(last, markup.start())
-        last = markup.end()
-        token = markup.group()
+    for start, end in _markup(raw):
+        text_run(last, start)
+        last = end
+        token = raw[start:end]
         name = _TAG_NAME.match(token)
         if name:
-            tags.append((markup.start(), markup.end(), token))
+            tags.append((start, end, token))
             closing, tag = name.group(1) == "/", name.group(2).lower().split(":")[-1]
             if tag in ("script", "style"):
                 skip = None if closing else (None if token.endswith("/>") else tag)
@@ -191,19 +271,28 @@ def _apply(raw: str, edits: list[tuple[int, int, str]]) -> str:
 # titles; prose through the chosen mode.
 _NAME_FIELDS = {"title", "creator", "contributor", "publisher"}
 _PROSE_FIELDS = {"description", "subject"}
-_SERIES_META = re.compile(
-    r"""(<(?:opf:)?meta\b[^>]*\bname\s*=\s*["']calibre:series["'][^>]*\bcontent\s*=\s*["'])([^"']*)(["'])""",
-    re.S,
-)
+_META_TAG = re.compile(r"<(?:opf:)?meta\b")
+_SERIES_NAME = re.compile(r"""\bname\s*=\s*["']calibre:series["']""")
+_CONTENT = re.compile(r"""\bcontent\s*=\s*["']""")
+
+
+def _series_name(tag: str) -> re.Match[str] | None:
+    """The series in a <meta name="calibre:series" content="…">, as group 1."""
+    meta = _META_TAG.search(tag)
+    name = meta and _SERIES_NAME.search(tag, meta.end())
+    if not name:
+        return None
+    values = list(attribute_values(_CONTENT, tag, name.end(), len(tag)))
+    return values[-1] if values else None
 
 
 def convert_opf(raw: str, mode: str) -> str:
     edits: list[tuple[int, int, str]] = []
     element = None
     last = 0
-    for markup in _MARKUP.finditer(raw):
-        if element and markup.start() > last:
-            value = html.unescape(raw[last : markup.start()])
+    for start, end in _markup(raw):
+        if element and start > last:
+            value = html.unescape(raw[last:start])
             if element == "language":
                 if value.strip().lower().startswith("zh") or not value.strip():
                     new = "zh-TW"
@@ -219,27 +308,27 @@ def convert_opf(raw: str, mode: str) -> str:
             else:
                 new = value
             if new != value:
-                edits.append((last, markup.start(), _escape(new)))
-        last = markup.end()
-        name = _TAG_NAME.match(markup.group())
+                edits.append((last, start, _escape(new)))
+        last = end
+        token = raw[start:end]
+        name = _TAG_NAME.match(token)
         if name:
             closing = name.group(1) == "/"
             tag = name.group(2).lower().split(":")[-1]
-            element = None if closing or markup.group().endswith("/>") else tag
+            element = None if closing or token.endswith("/>") else tag
             if tag == "meta" and not closing:
-                token = markup.group()
                 if "belongs-to-collection" not in token:
                     element = None
-                series = _SERIES_META.search(token)
+                series = _series_name(token)
                 if series:
-                    renamed = convert_name(html.unescape(series.group(2)))
+                    renamed = convert_name(html.unescape(series.group(1)))
                     edits.append(
                         (
-                            markup.start(),
-                            markup.end(),
-                            token[: series.start(2)]
+                            start,
+                            end,
+                            token[: series.start(1)]
                             + _escape(renamed).replace('"', "&quot;")
-                            + token[series.end(2) :],
+                            + token[series.end(1) :],
                         )
                     )
     return _apply(raw, edits)
@@ -371,15 +460,14 @@ _BLOCK_TAG = re.compile(
 # closing mark), long enough to read as prose — a contents page or a
 # colophon line has no closing mark, or is too short.
 _SENTENCE = re.compile(
-    r"(?:^|(?<=[。！？]))[^\S\n]*([^。！？\n]{12,80}[。！？」”]*)", re.M
+    r"(?:^|(?<=[。！？]))[^\S\n]*([^。！？\n]{12,80}[。！？」”]{0,20})", re.M
 )
 _PREVIEW_SCAN = 300_000
 
 
 def _lines(raw: str) -> str:
-    body = re.search(r"<body\b.*?>(.*)</body>", raw, re.S | re.I)
-    text = _BLOCK_TAG.sub("\n", body.group(1) if body else "")
-    return html.unescape(_MARKUP.sub("", text))
+    text = replace_tags(_BLOCK_TAG, "\n", body_of(raw) or "")
+    return html.unescape(_without_markup(text))
 
 
 def _segments(sentence: str) -> list[Segment]:
@@ -487,8 +575,7 @@ def sample_text(src: str, limit: int = 20_000) -> str:
             if path not in package.documents:
                 continue
             raw, _ = _decode(zf.read(path))
-            body = re.search(r"<body\b.*?>(.*)</body>", raw, re.S | re.I)
-            text = html.unescape(_MARKUP.sub("", body.group(1) if body else ""))
+            text = html.unescape(_without_markup(body_of(raw) or ""))
             parts.append(text)
             size += len(text)
             if size >= limit:

@@ -26,6 +26,8 @@ from xml.sax.saxutils import escape
 from lxml import etree, html
 from mobi.kindleunpack import unpackBook, unpackException
 
+from app.services.markup import body_of
+
 
 class MobiError(ValueError):
     """The file is not a MOBI/AZW3 we can convert."""
@@ -67,7 +69,7 @@ def convert_mobi_to_epub(src_path: str, out_path: str) -> None:
 
 
 _MOBI_UID_RE = re.compile(
-    r"<dc:identifier(?![^>]*scheme)([^>]*)>\s*\d+\s*</dc:identifier>"
+    r"<dc:identifier(?![^<>]*scheme)([^<>]*)>\s*\d+\s*</dc:identifier>"
 )
 
 
@@ -100,10 +102,9 @@ _PAGEBREAK_ID = "beepub-mobi-pagebreak"
 _VOID_TAGS = frozenset(
     "area base br col embed hr img input link meta param source track wbr".split()
 )
-_SELF_CLOSING_RE = re.compile(r"<([A-Za-z][\w:-]*)((?:\s[^<>]*?)?)\s*/>")
-_MBP_TAG_RE = re.compile(r"</?mbp:(?!pagebreak)[\w-]+[^<>]*>", re.IGNORECASE)
+_SELF_CLOSING_RE = re.compile(r"<([A-Za-z][\w:-]*)(\s[^<>]*)?/>")
+_MBP_TAG_RE = re.compile(r"</?mbp:(?!pagebreak)[\w-][^<>]*>", re.IGNORECASE)
 _MBP_PAGEBREAK_RE = re.compile(r"<mbp:pagebreak\b[^<>]*>(?:</mbp:pagebreak>)?", re.I)
-_BODY_RE = re.compile(r"<body\b[^>]*>(.*)</body>", re.IGNORECASE | re.DOTALL)
 
 _CONTAINER = """\
 <?xml version="1.0" encoding="utf-8"?>
@@ -168,10 +169,10 @@ def _read_ncx(path: str) -> list[tuple[str, str]]:
 
 
 def _close_self_closing(match: re.Match[str]) -> str:
-    tag, attrs = match.group(1), match.group(2)
+    tag, attrs = match.group(1), match.group(2) or ""
     if tag.lower() in _VOID_TAGS:
         return match.group(0)
-    return f"<{tag}{attrs}></{tag}>"
+    return f"<{tag}{attrs[:1]}{attrs[1:].rstrip()}></{tag}>"
 
 
 def _prepare_html(raw: str) -> str:
@@ -179,8 +180,9 @@ def _prepare_html(raw: str) -> str:
     the HTML parser reads it the way Kindle did: page breaks become <hr>
     markers, other mbp: tags vanish, and `<a id="..."/>` — which an HTML
     parser would otherwise leave open — is closed."""
-    body = _BODY_RE.search(raw)
-    inner = body.group(1) if body else raw
+    inner = body_of(raw)
+    if inner is None:
+        inner = raw
     inner = _MBP_PAGEBREAK_RE.sub(f'<hr id="{_PAGEBREAK_ID}"/>', inner)
     inner = _MBP_TAG_RE.sub("", inner)
     return _SELF_CLOSING_RE.sub(_close_self_closing, inner)

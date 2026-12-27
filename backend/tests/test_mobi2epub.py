@@ -8,7 +8,12 @@ import pytest
 
 from app.services.epub_parser import extract_cover, parse_epub_metadata
 from app.services.epub_text import extract_full_text
-from app.services.mobi2epub import MobiError, convert_mobi_to_epub, split_chapters
+from app.services.mobi2epub import (
+    MobiError,
+    _prepare_html,
+    convert_mobi_to_epub,
+    split_chapters,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 AZW3 = FIXTURES / "windmill_postman.azw3"
@@ -101,3 +106,20 @@ def test_not_a_mobi_is_rejected(tmp_path):
     with pytest.raises(MobiError):
         convert_mobi_to_epub(str(src), str(tmp_path / "out.epub"))
     assert not (tmp_path / "out.epub").exists()
+
+
+@pytest.mark.parametrize(
+    ("raw", "prepared"),
+    [
+        ("<body><p>a</p></body>", "<p>a</p>"),
+        ("<p>no body</p>", "<p>no body</p>"),
+        ('<a id="x"/>', '<a id="x"></a>'),
+        ('<a  id="x"\n href="#y"  />', '<a  id="x"\n href="#y"></a>'),
+        ("<a/><a /><a  />", "<a></a><a ></a><a ></a>"),
+        ("<br/><img src='a/b' /><a href='/'>", "<br/><img src='a/b' /><a href='/'>"),
+        ("<mbp:nu>1</mbp:nu><mbp:section x='1'>2", "12"),
+        ("1 < 2 <a <mbp:nu", "1 < 2 <a <mbp:nu"),
+    ],
+)
+def test_mobipocket_markup_as_html(raw, prepared):
+    assert _prepare_html(raw) == prepared

@@ -161,6 +161,14 @@ def test_a_book_without_a_title_takes_the_name_of_its_file(convert):
     assert title == "Old Harbour"
 
 
+def test_an_author_named_twice_is_one(convert):
+    names = ["Старый Боцман", "Юнга", "Старый Боцман", "Кок", "Юнга"]
+    info = "".join(f"<author><nickname>{n}</nickname></author>" for n in names)
+    epub = convert(build_fb2("<section><p>Text.</p></section>", title_info=info))
+    authors = parse_epub_metadata(epub.path)["epub_authors"]
+    assert authors == ["Старый Боцман", "Юнга", "Кок"]
+
+
 def test_an_isbn_with_a_cyrillic_x():
     assert fb2epub._isbn("ISBN 0-8044-2957-Х") == "080442957X"
     assert fb2epub._isbn("0-8044-2957-1") == ""

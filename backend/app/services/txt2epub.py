@@ -182,11 +182,13 @@ _TITLE_LINE_RE = re.compile(
 _AUTHOR_LINE_RE = re.compile(
     r"^(?:作者|著者|作\s*者|author)\s*[:：]\s*(.+)$", re.IGNORECASE
 )
+# (``\s*+``: a run of blanks belongs to one place in the pattern. If all of
+# several could share it, every way to divide a long one would be tried.)
 _BRACKET_TITLE_RE = re.compile(
-    r"^《(.+?)》(?:\s*(?:作者|by)?\s*[:：]?\s*(\S.*))?$", re.IGNORECASE
+    r"^《(.+?)》(?:\s*+(?:(?:作者|by)\s*+)?(?:[:：]\s*+)?(\S.*))?$", re.IGNORECASE
 )
 _INLINE_AUTHOR_RE = re.compile(
-    r"^(\S.{0,40}?)\s+(?:作者|著者|by)\s*[:：]?\s*(\S.*)$", re.IGNORECASE
+    r"^(\S.{0,40}?)\s++(?:作者|著者|by)\s*+(?:[:：]\s*+)?(\S.*)$", re.IGNORECASE
 )
 _LISTING_WORDS = frozenset(
     {"目录", "目錄", "正文", "内容简介", "內容簡介", "简介", "簡介"}

@@ -15,16 +15,17 @@ from dataclasses import asdict, dataclass
 from lxml import etree
 from PIL import Image
 
+from app.services.markup import attribute_values
+
 _CONTAINER_NS = {"c": "urn:oasis:names:tc:opendocument:xmlns:container"}
 _OPF_NS = {"opf": "http://www.idpf.org/2007/opf"}
-_IMG_RE = re.compile(r"<img\b[^>]*?\ssrc=[\"']([^\"']+)[\"']", re.IGNORECASE)
-_SVG_IMAGE_RE = re.compile(
-    r"<(?:svg:)?image\b[^>]*?\s(?:xlink:)?href=[\"']([^\"']+)[\"']", re.IGNORECASE
-)
-_VIEWPORT_RE = re.compile(
-    r"<meta\b[^>]*?\bname=[\"']viewport[\"'][^>]*?\bcontent=[\"']([^\"']*)[\"']",
-    re.IGNORECASE,
-)
+_IMG_RE = re.compile(r"<img\b[^>]*", re.IGNORECASE)
+_SRC_RE = re.compile(r"\ssrc=[\"']", re.IGNORECASE)
+_SVG_IMAGE_RE = re.compile(r"<(?:svg:)?image\b[^>]*", re.IGNORECASE)
+_HREF_RE = re.compile(r"\s(?:xlink:)?href=[\"']", re.IGNORECASE)
+_META_RE = re.compile(r"<meta\b[^>]*", re.IGNORECASE)
+_VIEWPORT_RE = re.compile(r"\bname=[\"']viewport[\"']", re.IGNORECASE)
+_CONTENT_RE = re.compile(r"\bcontent=[\"']", re.IGNORECASE)
 _SIZE_RE = re.compile(r"(width|height)\s*=\s*(\d+)")
 _XHTML_TYPES = {"application/xhtml+xml", "text/html"}
 
@@ -57,11 +58,31 @@ def _resolve(base: str, target: str) -> str:
     return posixpath.normpath(posixpath.join(posixpath.dirname(base), target))
 
 
+def _first_value(
+    tag: re.Pattern[str], attribute: re.Pattern[str], text: str
+) -> str | None:
+    """The attribute, from the first of these tags where it says something."""
+    for found in tag.finditer(text):
+        for value in attribute_values(attribute, text, *found.span()):
+            if value[1]:
+                return value[1]
+    return None
+
+
+def _viewport_content(text: str) -> str | None:
+    for meta in _META_RE.finditer(text):
+        if name := _VIEWPORT_RE.search(text, *meta.span()):
+            values = attribute_values(_CONTENT_RE, text, name.end(), meta.end())
+            if value := next(values, None):
+                return value[1]
+    return None
+
+
 def _viewport(text: str) -> tuple[int, int] | None:
-    match = _VIEWPORT_RE.search(text)
-    if not match:
+    content = _viewport_content(text)
+    if content is None:
         return None
-    found = {k.lower(): int(v) for k, v in _SIZE_RE.findall(match.group(1))}
+    found = {k.lower(): int(v) for k, v in _SIZE_RE.findall(content)}
     if "width" in found and "height" in found:
         return found["width"], found["height"]
     return None
@@ -123,9 +144,11 @@ def read_page_manifest(file_path: str) -> PageManifest:
             size = None
             if media_type in _XHTML_TYPES and page_path in names:
                 text = zf.read(page_path).decode("utf-8", errors="replace")
-                match = _IMG_RE.search(text) or _SVG_IMAGE_RE.search(text)
-                if match:
-                    candidate = _resolve(page_path, match.group(1))
+                shown = _first_value(_IMG_RE, _SRC_RE, text) or _first_value(
+                    _SVG_IMAGE_RE, _HREF_RE, text
+                )
+                if shown:
+                    candidate = _resolve(page_path, shown)
                     if candidate in names:
                         image = candidate
                 size = _viewport(text)

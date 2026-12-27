@@ -1697,6 +1697,11 @@ class EpubReader(object):  # noqa: UP004
 
         nsdict = {v: {} for v in nsmap.values()}
 
+        # BeePub: the first hundred, more than any element has. lxml goes
+        # through all of them for the value of each.
+        def attributes(t):
+            return {name: t.get(name) for name in t.keys()[:100]}
+
         def add_item(ns, tag, value, extra):
             if ns not in nsdict:
                 nsdict[ns] = {}
@@ -1709,7 +1714,7 @@ class EpubReader(object):  # noqa: UP004
                 continue
             if t.tag == default_ns + "meta":
                 name = t.get("name")
-                others = dict(t.items())
+                others = attributes(t)
 
                 if name and ":" in name:
                     prefix, name = name.split(":", 1)
@@ -1726,7 +1731,7 @@ class EpubReader(object):  # noqa: UP004
                     if _id:
                         self.book.IDENTIFIER_ID = _id
 
-                others = dict(t.items())
+                others = attributes(t)
                 add_item(t.nsmap[t.prefix], tag, t.text, others)
 
         self.book.metadata = nsdict

@@ -5,10 +5,15 @@ does not hold at all (Calibre opens both)."""
 import io
 import zipfile
 
+import pytest
 from PIL import Image
 
 from app.routers.book_content import _read_epub_entry
-from app.services.epub_parser import extract_cover, parse_epub_metadata
+from app.services.epub_parser import (
+    _first_image,
+    extract_cover,
+    parse_epub_metadata,
+)
 from app.services.epub_text import extract_full_text
 
 OPF = """<?xml version="1.0" encoding="utf-8"?>
@@ -117,3 +122,45 @@ def test_calibres_placeholder_date_is_no_date(tmp_path):
         path = tmp_path / "book.epub"
         make_book(path, OPF.replace("</metadata>", f"{dates}</metadata>"))
         assert parse_epub_metadata(str(path))["epub_published_date"] == expected
+
+
+@pytest.mark.parametrize(
+    ("written", "served"),
+    [
+        ('<img src="a.png" alt="圖">', '<img src="a.png" alt="圖"/>'),
+        ("<br class='x'\n>", "<br class='x'\n/>"),
+        ("<br /><hr class='x'/>", "<br /><hr class='x'/>"),
+        ("<link href='a.css' ><p >", "<link href='a.css' /><p >"),
+        # Only the names of XHTML, which are lowercase; and <br> alone.
+        ("<BR class='x'><br><base-x >", "<BR class='x'><br><base-x >"),
+        ('<img alt="1 > 0" src="b">', '<img alt="1 /> 0" src="b">'),
+        ("<img <br >", "<img <br />"),
+        ("<br > <br ", "<br /> <br "),
+        ("<br ", "<br "),
+    ],
+)
+def test_empty_elements_of_a_chapter_are_closed(tmp_path, written, served):
+    path = tmp_path / "book.epub"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("a.xhtml", written)
+        zf.writestr("a.svg", written)
+    assert _read_epub_entry(str(path), "a.xhtml").decode() == served
+    assert _read_epub_entry(str(path), "a.svg").decode() == written
+
+
+@pytest.mark.parametrize(
+    ("page", "image"),
+    [
+        ('<p>x</p><img alt="" src="a.png"/><img src="b.png"/>', "a.png"),
+        ("<IMG\nSRC='封面 1.png'>", "封面 1.png"),
+        ('<img alt="x"/><img src=""/><img src="b > c.png"/>', "b > c.png"),
+        ('<svg><image width="1" xlink:href="a.jpg"/></svg>', "a.jpg"),
+        ('<svg><image href="a.jpg" width="1"/></svg>', "a.jpg"),
+        ('<image href="a.jpg"/><img src="b.png"/>', "b.png"),
+        ('<img src="low.png" data-src="high.png"/>', "high.png"),
+        ('<img src="never closed/>', None),
+        ("<p>x</p>", None),
+    ],
+)
+def test_the_picture_of_a_cover_page(page, image):
+    assert _first_image(page) == image

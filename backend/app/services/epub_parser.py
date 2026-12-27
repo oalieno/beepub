@@ -4,11 +4,18 @@ import re
 from typing import Any
 
 from app.services.isbn import is_valid_isbn
+from app.services.markup import attribute_values
 from app.services.storage import save_cover_bytes
 from app.vendor import ebooklib
 from app.vendor.ebooklib import epub
 
 _HANT_REGIONS = {"TW", "HK", "MO"}
+
+# (A tag's name with the blank after it, then all that the tag has.)
+_IMG_RE = re.compile(r"(<img[^>])[^>]*", re.IGNORECASE)
+_SRC_RE = re.compile(r"src=[\"']", re.IGNORECASE)
+_SVG_IMAGE_RE = re.compile(r"(<image[^>])[^>]*", re.IGNORECASE)
+_HREF_RE = re.compile(r"href=[\"']", re.IGNORECASE)
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +142,18 @@ def parse_epub_metadata(file_path: str) -> dict[str, Any]:
     return result
 
 
+def _first_image(html: str) -> str | None:
+    """What the first <img src="…"> shows, else the first SVG
+    <image xlink:href="…"> or <image href="…">."""
+    for tag, attribute in ((_IMG_RE, _SRC_RE), (_SVG_IMAGE_RE, _HREF_RE)):
+        for found in tag.finditer(html):
+            values = attribute_values(attribute, html, found.end(1), found.end())
+            # The last one, where a tag has several.
+            if said := [value[1] for value in values if value[1]]:
+                return said[-1]
+    return None
+
+
 def extract_cover(file_path: str, cover_path: str) -> bool:
     """Extract cover image from EPUB. Returns True if successful."""
 
@@ -144,20 +163,6 @@ def extract_cover(file_path: str, cover_path: str) -> bool:
             return True
         item_type = item.get_type()
         return item_type in (ebooklib.ITEM_IMAGE, ebooklib.ITEM_COVER)
-
-    def _first_img_src_from_html(content: bytes) -> str | None:
-        text = content.decode("utf-8", errors="ignore")
-        # Try <img src="...">
-        match = re.search(r"<img[^>]+src=[\"']([^\"']+)[\"']", text, re.IGNORECASE)
-        if match:
-            return match.group(1)
-        # Try SVG <image xlink:href="..."> or <image href="...">
-        match = re.search(
-            r"<image[^>]+(?:xlink:)?href=[\"']([^\"']+)[\"']", text, re.IGNORECASE
-        )
-        if match:
-            return match.group(1)
-        return None
 
     def _normalize_href(base_href: str, target_href: str) -> str:
         target = (target_href or "").split("#", 1)[0].split("?", 1)[0]
@@ -173,7 +178,7 @@ def extract_cover(file_path: str, cover_path: str) -> bool:
         if not doc_item:
             return None
 
-        src = _first_img_src_from_html(doc_item.get_content())
+        src = _first_image(doc_item.get_content().decode("utf-8", errors="ignore"))
         if not src:
             return None
 

@@ -5,6 +5,9 @@ their spread hints, and a cover page marked linear=no says so."""
 import io
 import zipfile
 
+import pytest
+from PIL import Image
+
 from app.services.epub_pages import read_page_manifest
 from tests.factories.comic import LANDSCAPE, PORTRAIT, page_image
 from tests.factories.epub import build_epub
@@ -107,3 +110,44 @@ def test_commercial_manga_pages_resolve_svg_images_and_spreads(tmp_path):
     # No viewport meta: sizes come from the image headers.
     assert (manifest.pages[3].width, manifest.pages[3].height) == LANDSCAPE
     assert manifest.to_dict()["pages"][0]["index"] == 0
+
+
+@pytest.mark.parametrize(
+    ("markup", "image", "size"),
+    [
+        ('<img alt="" src="a.png"/>', "a.png", (4, 6)),
+        ("<IMG\nSRC='a.png'>", "a.png", (4, 6)),
+        ('<img src="" src="b > c.png"/>', "b > c.png", (4, 6)),
+        ('<img data-src="b.png" src="a.png"/>', "a.png", (4, 6)),
+        ('<svg:image xlink:href="a.png"/>', "a.png", (4, 6)),
+        ("<image height='1' href='a.png'/>", "a.png", (4, 6)),
+        ('<img alt="x"/><p src="a.png"/>', None, None),
+        ('<img src="a.png', None, None),
+        (
+            '<meta name="viewport" content="width=30, height=40"/><img src="a.png"/>',
+            "a.png",
+            (30, 40),
+        ),
+        ("<META NAME='viewport'\ncontent='height = 4;width = 3'>", None, (3, 4)),
+        ('<meta name="viewport"/><meta content="width=3,height=4"/>', None, None),
+        ('<meta name="viewport" content="width=device-width"/>', None, None),
+    ],
+)
+def test_what_a_page_says_it_shows(tmp_path, markup, image, size):
+    picture = io.BytesIO()
+    Image.new("RGB", (4, 6)).save(picture, "PNG")
+    path = tmp_path / "book.epub"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("META-INF/container.xml", _CONTAINER)
+        zf.writestr(
+            "item/standard.opf",
+            '<package xmlns="http://www.idpf.org/2007/opf"><manifest>'
+            '<item id="p" href="p.xhtml" media-type="application/xhtml+xml"/>'
+            '</manifest><spine><itemref idref="p"/></spine></package>',
+        )
+        zf.writestr("item/p.xhtml", markup)
+        zf.writestr("item/a.png", picture.getvalue())
+        zf.writestr("item/b > c.png", picture.getvalue())
+    page = read_page_manifest(str(path)).pages[0]
+    assert page.image == (image and f"item/{image}")
+    assert (page.width, page.height) == (size or (None, None))
