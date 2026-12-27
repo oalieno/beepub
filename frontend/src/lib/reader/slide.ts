@@ -90,6 +90,7 @@
  * clip path; the flap shows the back of the paper. Its finger, its arc
  * and its timing are the curl's; everything else is the slide's.
  */
+import type { SectionDirection } from "./direction";
 import type { Book, BookSection, NavTarget, PaginatorElement } from "./core";
 import {
   FoldLayer,
@@ -126,6 +127,8 @@ export interface SlideHost {
   styles(): string | [string, string];
   /** Whether "next" lies to the left (see ReaderCore.advancesLeftward). */
   leftward(): boolean;
+  /** Which way a section runs (direction.ts). */
+  directionOf: (doc: Document) => SectionDirection;
   reducedMotion(): boolean;
   /** The live paginator's own page turn. */
   turnLive(dir: Dir): Promise<void>;
@@ -143,10 +146,7 @@ export interface SlideHost {
   /** The text the live paginator has on screen. */
   visible(): Range | null;
   /** A section loaded into a ghost, before it is laid out. */
-  onload(
-    detail: { doc: Document; index: number },
-    ghost: PaginatorElement,
-  ): void;
+  onload(detail: { doc: Document; index: number }): void;
   onoverlayer(
     detail: {
       doc: Document;
@@ -414,6 +414,7 @@ class Ghost {
       holds.clear();
     };
     el.bookDir = book.dir;
+    el.directionOf = host.directionOf;
     el.setStyles(host.styles());
     // Until its first section says which way it is written, the layout
     // on screen is the best guess.
@@ -421,9 +422,7 @@ class Ghost {
       const value = live.getAttribute(attr);
       if (value != null) el.setAttribute(attr, value);
     }
-    el.addEventListener("load", (e) =>
-      host.onload((e as CustomEvent).detail, el),
-    );
+    el.addEventListener("load", (e) => host.onload((e as CustomEvent).detail));
     el.addEventListener("create-overlayer", (e) =>
       host.onoverlayer((e as CustomEvent).detail, el),
     );

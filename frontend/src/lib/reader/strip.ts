@@ -51,6 +51,7 @@
  * memory, for probes and tests: nothing is drawn from it.
  */
 import type { Book, NavTarget } from "./core";
+import type { SectionDirection } from "./direction";
 import { frameSandbox } from "./frame-sandbox.ts";
 import { untilInForce } from "./styles-in-force.ts";
 import { getVisibleRange } from "./vendor/foliate/paginator.js";
@@ -80,19 +81,14 @@ export interface StripOptions {
   book: Book;
   styles: () => string | [string, string];
   layout: () => StripLayout;
-  /** The way the book is to run, where that is settled; null where each
-   *  chapter's own styles say. */
-  direction: () => "horizontal" | "vertical" | null;
+  /** Which way a chapter runs of itself, or by the mode the book is set
+   *  in (direction.ts). */
+  directionOf: (doc: Document) => SectionDirection;
   background: string;
   reducedMotion: () => boolean;
-  /** A chapter's document, styled and set the strip's way, before it is
-   *  measured. `ownVertical`: the book itself (or a forced writing mode)
-   *  runs this chapter's text vertically. */
-  onload: (detail: {
-    doc: Document;
-    index: number;
-    ownVertical: boolean;
-  }) => void;
+  /** A chapter's document, styled and set the strip's way (`vertical`),
+   *  before it is measured. */
+  onload: (detail: { doc: Document; index: number; vertical: boolean }) => void;
   onrelocate: (detail: StripRelocation) => void;
   /** A chapter is measured and about to stand on the strip: `attach`
    *  takes the overlayer that is to lie over it. */
@@ -624,13 +620,9 @@ html body svg[viewBox] {
       return false;
     };
     if (!(await wears(last))) return null;
-    const direction = this.#o.direction();
-    const ownVertical = direction
-      ? direction === "vertical"
-      : !!doc.defaultView
-          ?.getComputedStyle(doc.body)
-          .writingMode.startsWith("vertical");
-    const vertical = decide ? ownVertical : this.#vertical;
+    // (Asked of every chapter before the strip's layout is on it.)
+    const own = this.#o.directionOf(doc);
+    const vertical = decide ? own.vertical : this.#vertical;
     // Across the strip a chapter has the screen. The chapter the strip
     // is opened on is measured before the strip runs its way (what is on
     // screen stays as it is meanwhile): it is given the screen's size in
@@ -652,7 +644,7 @@ html body svg[viewBox] {
     );
     layout.textContent = this.#layoutCss(vertical);
     if (!(await wears(layout))) return null;
-    this.#o.onload({ doc, index, ownVertical });
+    this.#o.onload({ doc, index, vertical });
     this.#watchTouches(doc);
     this.#watchWheel(doc);
     await Promise.race([

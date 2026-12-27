@@ -326,7 +326,8 @@ class View {
 
                 // it needs to be visible for Firefox to get computed style
                 this.#iframe.style.display = 'block'
-                const { vertical, rtl } = getDirection(doc)
+                // BeePub: the reader has settled it (see VENDOR.md)
+                const { vertical, rtl } = this.container.directionOf?.(doc) ?? getDirection(doc)
                 const background = getBackground(doc)
                 this.#iframe.style.display = 'none'
 
@@ -876,6 +877,8 @@ export class Paginator extends HTMLElement {
         return this.#vertical ? (scrolled ? 'width' : 'height')
             : scrolled ? 'height' : 'width'
     }
+    // (BeePub) Which way a section runs, where the host has decided it.
+    directionOf = null
     // (BeePub) A paginator drawn under a transform (the back of a curled
     // page, folded over) measures its boxes as laid out, not as drawn.
     untransformed = false

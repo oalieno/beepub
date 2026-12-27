@@ -19,6 +19,7 @@ import { Overlayer } from "./vendor/foliate/overlayer.js";
 import { searchMatcher } from "./vendor/foliate/search.js";
 import { textWalker } from "./vendor/foliate/text-walker.js";
 import type { BookLoader } from "./loaders/types";
+import { sectionDirection, type SectionDirection } from "./direction";
 import { SectionLoadError, isSectionLoadError } from "./load-error";
 import { keepHangingIndents } from "./indents";
 import { keepInert } from "./inert";
@@ -96,6 +97,9 @@ export interface PaginatorElement extends HTMLElement {
   /** It measures its boxes as laid out rather than as drawn (one drawn
    *  under a transform). */
   untransformed?: boolean;
+  /** Which way a section it has loaded runs (vendored addition; without
+   *  it the paginator reads the section's styles itself). */
+  directionOf?: (doc: Document) => SectionDirection;
   getContents(): {
     index: number;
     doc: Document;
@@ -192,7 +196,13 @@ function prefersReducedMotion(): boolean {
 }
 
 export interface ReaderCoreHandlers {
-  onload?: (detail: { doc: Document; index: number }) => void;
+  /** A section is rendered and about to be laid out. `vertical`: which
+   *  way it will be. */
+  onload?: (detail: {
+    doc: Document;
+    index: number;
+    vertical: boolean;
+  }) => void;
   onrelocate?: (detail: Relocation) => void;
   /** A section's overlayer (SVG over the iframe, redrawn by the paginator
    *  after every expand) is ready — fires after `onload` for the same
@@ -714,11 +724,11 @@ export class ReaderCore {
   lastLocation: Relocation | null = null;
   /** What the live paginator last reported of itself. */
   #liveLocation: Relocation | null = null;
-  /** Writing mode of the current section, from its computed style. */
+  /** Whether the current section is laid out vertically, and whether its
+   *  own columns run leftward: directionOf() its document. */
   vertical = false;
-  /** The current section's own direction (body dir / CSS direction),
-   *  the same reading the paginator lays its columns out by. */
   sectionRtl = false;
+  #directions = new WeakMap<Document, SectionDirection>();
   pageTurn: PageTurnMode = "fade";
   /** The writing direction asked for (see setWritingMode). */
   writingMode: WritingMode = "auto";
@@ -780,8 +790,6 @@ export class ReaderCore {
   /** The styles and layout the strip's chapters were last built with. */
   #stripLook = "";
   #stripLookTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Which way each of its ghosts' sections is written. */
-  #ghostVertical = new WeakMap<object, boolean>();
   /** A turn asked for while one the slide could not show was fading. */
   #afterFade: 1 | -1 | null = null;
   #container: HTMLElement;
@@ -805,6 +813,7 @@ export class ReaderCore {
     this.paginator = document.createElement(
       "foliate-paginator",
     ) as unknown as PaginatorElement;
+    this.paginator.directionOf = this.directionOf;
     this.paginator.addEventListener("load", (e) =>
       this.#onLoad((e as CustomEvent).detail),
     );
@@ -1443,6 +1452,12 @@ export class ReaderCore {
     return this.#inferredLeftward;
   }
 
+  /** Whether what lies to the left on screen is what comes next: a strip
+   *  that runs leftward goes on there, whatever the book declares. */
+  leftIsNext(): boolean {
+    return this.strip?.vertical || this.advancesLeftward();
+  }
+
   /** Whether the section on screen is laid out to advance leftward
    *  (vertical writing, or rtl columns). */
   sectionAdvancesLeftward(): boolean {
@@ -1497,6 +1512,7 @@ export class ReaderCore {
         live: this.paginator,
         book,
         styles: () => this.#composedStyles(),
+        directionOf: this.directionOf,
         leftward: () => this.advancesLeftward(),
         reducedMotion: prefersReducedMotion,
         turnLive: (dir) => this.#paginatorTurn(dir),
@@ -1508,7 +1524,7 @@ export class ReaderCore {
           this.#handlers.onloadfail?.({ index });
         },
         visible: () => this.#liveLocation?.range ?? null,
-        onload: (detail, ghost) => this.#onGhostLoad(detail, ghost),
+        onload: (detail) => this.#onGhostLoad(detail),
         onoverlayer: ({ doc, index, attach }, ghost) => {
           const overlayer = new Overlayer();
           attach(overlayer);
@@ -1558,10 +1574,12 @@ export class ReaderCore {
         book,
         styles: () => this.#composedStyles(),
         layout: () => this.#stripLayout,
-        direction: () => this.forcedWritingMode(),
+        directionOf: this.directionOf,
         background: this.#pageColor,
         reducedMotion: prefersReducedMotion,
-        onload: (detail) => this.#onStripLoad(detail),
+        // (Every chapter is set the strip's way, whichever its own is.)
+        onload: ({ doc, index, vertical }) =>
+          this.#onSection(doc, index, vertical),
         onrelocate: (detail) => this.#onStripRelocate(detail),
         onoverlayer: ({ doc, index, attach }) => {
           const overlayer = new Overlayer();
@@ -1854,11 +1872,12 @@ export class ReaderCore {
    *  writing mode — see `onghostload`. */
   setGhostLayout(layoutFor: (vertical: boolean) => LayoutParams) {
     // (The back of a curled sheet too: it shows a page as laid out.)
-    for (const ghost of this.#slide?.renderings ?? [])
-      this.#writeLayout(
-        ghost,
-        layoutFor(this.#ghostVertical.get(ghost) ?? this.vertical),
-      );
+    // One still on its way to a section gets the layout on screen.
+    for (const ghost of this.#slide?.renderings ?? []) {
+      const doc = ghost.getContents()[0]?.doc;
+      const direction = doc && this.#directions.get(doc);
+      this.#writeLayout(ghost, layoutFor((direction ?? this).vertical));
+    }
   }
 
   #writeLayout(paginator: PaginatorElement, params: LayoutParams) {
@@ -1996,72 +2015,63 @@ export class ReaderCore {
   }
 
   /**
+   * Which way a rendered section runs (direction.ts): answered once for
+   * each document, when it is first asked — the reader's styles are in
+   * force by then, and nothing has been laid out — and the same for the
+   * paginator, the slide's ghosts, the strip and the integration layer.
+   */
+  readonly directionOf = (doc: Document): SectionDirection => {
+    let direction = this.#directions.get(doc);
+    if (!direction) {
+      // Where the document names no direction, its book's language does.
+      const root = doc.documentElement;
+      if (!this.#language.isCJK) root.dir ||= this.#language.direction ?? "";
+      const forced = this.forcedWritingMode();
+      if (forced) {
+        // A `dir` attribute the injected rules cannot outrank; the
+        // rendered copy is ours to adjust.
+        if (root.dir === "rtl") root.dir = "ltr";
+        if (doc.body.dir === "rtl") doc.body.dir = "ltr";
+      }
+      direction = sectionDirection(doc, forced);
+      this.#directions.set(doc, direction);
+    }
+    return direction;
+  };
+
+  /**
    * What every rendered copy of a section gets before it is laid out —
    * the live one and the slide's ghost alike, so the two read the same:
-   * language and direction where the document names none, the direction
-   * a forced writing mode needs, upright numbers, illustration plates.
-   * Returns the section's writing mode and direction as the paginator
-   * is about to read them.
+   * the book's language where the document names none, upright numbers,
+   * illustration plates. `vertical`: the way it will be laid out.
    */
-  #prepareSection(doc: Document): { vertical: boolean; rtl: boolean } {
-    const root = doc.documentElement;
-    root.lang ||= this.#language.canonical ?? "";
-    if (!this.#language.isCJK) root.dir ||= this.#language.direction ?? "";
-    if (this.forcedWritingMode()) {
-      // The paginator also reads the dir attributes, which no injected
-      // rule can outrank; the rendered copy is ours to adjust.
-      if (root.dir === "rtl") root.dir = "ltr";
-      if (doc.body.dir === "rtl") doc.body.dir = "ltr";
-    }
-    const style = doc.defaultView?.getComputedStyle(doc.body);
-    const writingMode = style?.writingMode;
-    const vertical = !!writingMode && writingMode.startsWith("vertical");
-    // Mirrors the paginator's own getDirection() — read here because the
-    // load event precedes the render that stamps the paginator's `dir`.
-    const rtl = doc.body.dir === "rtl" || style?.direction === "rtl";
+  #prepareSection(doc: Document, vertical: boolean) {
+    doc.documentElement.lang ||= this.#language.canonical ?? "";
     if (this.forcedWritingMode() === "vertical") this.#combineNumbers(doc);
     if (vertical) markPlates(doc);
     markLeads(doc);
     openBoxes(doc);
     keepHangingIndents(doc);
-    return { vertical, rtl };
+  }
+
+  /** A section is about to be read, laid out `vertical` or not. What it
+   *  is by its own styles tells of the book — unless a writing mode is
+   *  forced: what that shows says nothing about it. */
+  #onSection(doc: Document, index: number, vertical: boolean) {
+    const own = this.directionOf(doc);
+    this.#prepareSection(doc, vertical);
+    this.vertical = vertical;
+    this.sectionRtl = own.rtl;
+    if (!this.forcedWritingMode()) {
+      if (own.vertical || own.rtl) this.#inferredLeftward = true;
+      if (own.vertical) this.#nativeVertical = true;
+    }
+    this.#handleLinks(doc, index);
+    this.#handlers.onload?.({ doc, index, vertical });
   }
 
   #onLoad({ doc, index }: { doc: Document; index: number }) {
-    const { vertical, rtl } = this.#prepareSection(doc);
-    this.vertical = vertical;
-    this.sectionRtl = rtl;
-    // What a forced layout shows says nothing about the book itself.
-    if (!this.forcedWritingMode()) {
-      if (this.vertical || this.sectionRtl) this.#inferredLeftward = true;
-      if (this.vertical) this.#nativeVertical = true;
-    }
-    this.#handleLinks(doc, index);
-    this.#handlers.onload?.({ doc, index });
-  }
-
-  /** A chapter for the scroll strip, set the strip's way and not yet
-   *  measured: what a section of the paginator's gets at load. The
-   *  book's own direction is learnt from how the chapter was written
-   *  (`ownVertical`), not from the way the strip has set it. */
-  #onStripLoad({
-    doc,
-    index,
-    ownVertical,
-  }: {
-    doc: Document;
-    index: number;
-    ownVertical: boolean;
-  }) {
-    const { vertical, rtl } = this.#prepareSection(doc);
-    this.vertical = vertical;
-    this.sectionRtl = rtl;
-    if (!this.forcedWritingMode()) {
-      if (ownVertical || rtl) this.#inferredLeftward = true;
-      if (ownVertical) this.#nativeVertical = true;
-    }
-    this.#handleLinks(doc, index);
-    this.#handlers.onload?.({ doc, index });
+    this.#onSection(doc, index, this.directionOf(doc).vertical);
   }
 
   #onStripRelocate(detail: StripRelocation) {
@@ -2071,12 +2081,9 @@ export class ReaderCore {
   /** A section for one of the slide's ghosts: the same adjustments,
    *  none of the reader's state (the writing mode on screen, the inferred
    *  direction) and none of its listeners. */
-  #onGhostLoad(
-    { doc, index }: { doc: Document; index: number },
-    ghost: PaginatorElement,
-  ) {
-    const { vertical } = this.#prepareSection(doc);
-    this.#ghostVertical.set(ghost, vertical);
+  #onGhostLoad({ doc, index }: { doc: Document; index: number }) {
+    const { vertical } = this.directionOf(doc);
+    this.#prepareSection(doc, vertical);
     this.#handlers.onghostload?.({ doc, index, vertical });
   }
 

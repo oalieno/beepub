@@ -514,9 +514,7 @@ ${darkOverrides}
   function turn(side: "left" | "right") {
     const c = core;
     if (!c) return;
-    // A leftward strip advances leftward, whatever the book declares.
-    const leftward = c.strip?.vertical || c.advancesLeftward();
-    const forward = (side === "right") !== leftward;
+    const forward = (side === "right") !== c.leftIsNext();
     if (forward) goNext();
     else goPrev();
   }
@@ -2069,16 +2067,17 @@ ${darkOverrides}
     }
   }
 
-  function handleLoad({ doc }: { doc: Document }) {
+  function handleLoad(section: { doc: Document; vertical: boolean }) {
+    const { doc } = section;
     doc.addEventListener("keydown", handleKey);
     // Synchronous on purpose: the paginator fires load before it renders
     // the section, so a writing-mode flip lands in the grid ahead of the
     // first layout instead of a render later.
-    vertical = !!core?.vertical;
+    vertical = section.vertical;
     pushLayout();
     leadBookFonts(doc);
     markLatinText(doc);
-    if (core?.vertical) pinVerticalPunctuation(doc);
+    if (vertical) pinVerticalPunctuation(doc);
     routeLegacyMing(doc);
     ondirection?.(!!core?.advancesLeftward(), vertical);
     onwritingmodeoffer?.(!!core?.offersWritingMode());
