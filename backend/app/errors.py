@@ -104,6 +104,11 @@ CALIBRE_NO_UPLOAD = Problem(
 CONVERSATION_NOT_FOUND = Problem(
     "conversation_not_found", 404, "Conversation not found"
 )
+CONVERSION_NOT_ALLOWED = Problem(
+    "conversion_not_allowed",
+    403,
+    "Only an admin or the person who added the book can convert it",
+)
 COVER_NOT_FOUND = Problem("cover_not_found", 404, "Cover not found")
 WRONG_PASSWORD = Problem("wrong_password", 400, "Current password is incorrect")
 DESCRIPTION_TOO_LONG = Problem(

@@ -1,13 +1,15 @@
 """Simplified-to-Traditional conversion of uploaded books: detected at
 upload and asked about, never done unasked; done from the book page,
-highlights included."""
+highlights included, by an admin or by whoever added the book."""
 
 import zipfile
+from contextlib import asynccontextmanager
 from io import BytesIO
 
 import pytest
 
 from tests.factories.epub import build_epub
+from tests.integration.conftest import _api_client
 from tests.integration.util import create_library
 
 SIMPLIFIED_EPUB = build_epub(
@@ -191,3 +193,169 @@ async def test_conversion_drops_the_text_extracted_from_the_old_file(
             ).all()
         )
     assert "頭髮" in text and "头发" not in text
+
+
+@asynccontextmanager
+async def _signed_in(admin_client, username: str, *, can_upload: bool = True):
+    """A new account and a client signed in to it, as ``(client, id)``."""
+    credentials = {"username": username, "password": f"{username}-password-123"}
+    response = await admin_client.post("/api/admin/users", json=credentials)
+    assert response.status_code == 201, response.text
+    user_id = response.json()["id"]
+    await _permit(admin_client, user_id, can_upload=can_upload)
+    async with _api_client() as client:
+        response = await client.post("/api/auth/login", data=credentials)
+        assert response.status_code == 200, response.text
+        yield client, user_id
+
+
+async def _permit(admin_client, user_id: str, *, can_upload: bool) -> None:
+    response = await admin_client.put(
+        f"/api/admin/users/{user_id}/permissions", json={"can_upload": can_upload}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def _ask(client, book_id: str) -> list:
+    """The answers to a preview and to a conversion."""
+    path = f"/api/books/{book_id}/zh-conversion"
+    return [await client.get(path), await client.post(path, json={"mode": "s2twp"})]
+
+
+async def _assert_refused(client, book_id: str) -> None:
+    for response in await _ask(client, book_id):
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "conversion_not_allowed"
+
+
+async def _assert_converted(client, book_id: str) -> None:
+    preview, converted = await _ask(client, book_id)
+    assert preview.status_code == 200, preview.text
+    assert converted.status_code == 200, converted.text
+    assert converted.json()["epub_language"] == "zh-TW"
+
+
+async def test_another_uploader_cannot_convert_the_book(admin_client, library_id):
+    """The file is everyone's: converting it rewrites it, and the
+    highlights of every reader in it."""
+    async with (
+        _signed_in(admin_client, "adder") as (adder, _),
+        _signed_in(admin_client, "uploader") as (uploader, _),
+    ):
+        book_id = (await _upload(adder, library_id, SIMPLIFIED_EPUB))["id"]
+        response = await adder.post(
+            f"/api/books/{book_id}/highlights",
+            json={
+                "cfi_range": "epubcfi(/6/4!/4/4,/1:4,/1:13)",
+                "text": "发，用U盘拷了视",
+                "prefix": "他剪了头",
+                "suffix": "频。缆绳解开的时候",
+                "section_index": 1,
+            },
+        )
+        assert response.status_code == 201, response.text
+
+        await _assert_refused(uploader, book_id)
+        assert "缆绳" in await _chapter(admin_client, book_id)
+        (highlight,) = (await adder.get(f"/api/books/{book_id}/highlights")).json()
+        assert highlight["text"] == "发，用U盘拷了视"
+
+
+async def test_whoever_added_the_book_converts_it(admin_client, library_id):
+    async with _signed_in(admin_client, "adder") as (adder, _):
+        book = await _upload(adder, library_id, SIMPLIFIED_EPUB)
+        await _assert_converted(adder, book["id"])
+
+
+async def test_a_book_an_admin_moved_is_still_its_uploaders(admin_client, library_id):
+    """Moving it changes where it is, not who added it."""
+    async with (
+        _signed_in(admin_client, "adder") as (adder, _),
+        _signed_in(admin_client, "uploader") as (uploader, _),
+    ):
+        book_id = (await _upload(adder, library_id, SIMPLIFIED_EPUB))["id"]
+        moved = await admin_client.put(
+            f"/api/books/{book_id}/library",
+            json={"library_id": await create_library(admin_client, "Elsewhere")},
+        )
+        assert moved.json() == {"status": "moved"}, moved.text
+
+        for reader, may in ((adder, True), (uploader, False)):
+            page = (await reader.get(f"/api/books/{book_id}")).json()
+            assert page["can_convert_zh"] is may
+        await _assert_refused(uploader, book_id)
+        await _assert_converted(adder, book_id)
+
+
+async def test_an_admin_converts_a_book_someone_else_added(admin_client, library_id):
+    async with _signed_in(admin_client, "adder") as (adder, _):
+        book = await _upload(adder, library_id, SIMPLIFIED_EPUB)
+    await _assert_converted(admin_client, book["id"])
+
+
+async def test_a_reader_who_may_not_upload_cannot_convert(admin_client, library_id):
+    book = await _upload(admin_client, library_id, SIMPLIFIED_EPUB)
+    async with _signed_in(admin_client, "reader", can_upload=False) as (reader, _):
+        for response in await _ask(reader, book["id"]):
+            assert response.status_code == 403, response.text
+
+
+async def test_having_added_the_book_is_not_enough_by_itself(admin_client, library_id):
+    """The upload permission and access to the library are asked for still."""
+    async with _signed_in(admin_client, "adder") as (adder, adder_id):
+        book = await _upload(adder, library_id, SIMPLIFIED_EPUB)
+        await _permit(admin_client, adder_id, can_upload=False)
+        for response in await _ask(adder, book["id"]):
+            assert response.status_code == 403, response.text
+            assert response.json()["detail"] == "Upload permission required"
+
+        await _permit(admin_client, adder_id, can_upload=True)
+        response = await admin_client.put(
+            f"/api/admin/users/{adder_id}/library-access",
+            json={"excluded_library_ids": [library_id]},
+        )
+        assert response.status_code == 200, response.text
+        for response in await _ask(adder, book["id"]):
+            assert response.status_code == 403, response.text
+            assert response.json()["code"] == "access_denied"
+
+
+async def test_a_book_whose_adder_is_gone_is_for_an_admin(admin_client, library_id):
+    async with _signed_in(admin_client, "adder") as (adder, adder_id):
+        book = await _upload(adder, library_id, SIMPLIFIED_EPUB)
+    response = await admin_client.delete(f"/api/admin/users/{adder_id}")
+    assert response.status_code == 204, response.text
+
+    async with _signed_in(admin_client, "uploader") as (uploader, _):
+        await _assert_refused(uploader, book["id"])
+    await _assert_converted(admin_client, book["id"])
+
+
+async def test_a_book_says_whether_this_user_may_convert_it(admin_client, library_id):
+    """What the interface offers the conversion by: the same on the book's
+    page and in the lists."""
+
+    async def said(client, book_id: str) -> set[bool]:
+        page = (await client.get(f"/api/books/{book_id}")).json()
+        listed = (await client.get("/api/books")).json()["items"]
+        grouped = (await client.get("/api/books/grouped")).json()["items"]
+        books = [page, *listed, *(item["book"] for item in grouped if item["book"])]
+        answers = [b["can_convert_zh"] for b in books if b["id"] == book_id]
+        assert len(answers) == 3
+        return set(answers)
+
+    async with (
+        _signed_in(admin_client, "adder") as (adder, adder_id),
+        _signed_in(admin_client, "reader", can_upload=False) as (reader, _),
+    ):
+        own = (await _upload(adder, library_id, SIMPLIFIED_EPUB))["id"]
+        admins = (await _upload(admin_client, library_id, TRADITIONAL_EPUB))["id"]
+
+        assert await said(adder, own) == {True}
+        assert await said(adder, admins) == {False}
+        assert await said(admin_client, own) == {True}
+        assert await said(admin_client, admins) == {True}
+        assert await said(reader, own) == {False}
+
+        await _permit(admin_client, adder_id, can_upload=False)
+        assert await said(adder, own) == {False}

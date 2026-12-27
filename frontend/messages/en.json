@@ -1106,6 +1106,7 @@
   "error_cannot_demote_last_admin": "Cannot demote the last admin",
   "error_calibre_no_upload": "Cannot upload to a Calibre library",
   "error_conversation_not_found": "Conversation not found",
+  "error_conversion_not_allowed": "Only an admin or the person who added the book can convert it",
   "error_cover_not_found": "Cover not found",
   "error_wrong_password": "Current password is incorrect",
   "error_description_too_long": "Description must be 2000 characters or less",

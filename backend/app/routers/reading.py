@@ -227,6 +227,6 @@ async def list_my_books(
             mine.order_by(sort_expr.nullslast(), Book.id).limit(limit).offset(offset)
         )
     ).all()
-    items = await book_cards(db, current_user.id, books)
+    items = await book_cards(db, current_user, books)
 
     return PaginatedBooksWithInteraction(items=items, total=total)

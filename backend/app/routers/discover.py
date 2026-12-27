@@ -111,7 +111,7 @@ async def get_discover_recommendations(
 
     items = await book_cards(
         db,
-        current_user.id,
+        current_user,
         [books[bid] for bid in book_ids if bid in books],
         for_work=True,
     )
@@ -155,7 +155,7 @@ async def get_discover_browse(
     cards = {
         card.id: card
         for card in await book_cards(
-            db, current_user.id, list(book_map.values()), for_work=True
+            db, current_user, list(book_map.values()), for_work=True
         )
     }
 

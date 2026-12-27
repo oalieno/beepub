@@ -64,6 +64,10 @@ class BookOut(BaseModel):
     # Set on an upload response only: the book reads as Simplified Chinese
     # and was not converted, so the uploader is asked.
     zh_simplified: bool = False
+    # This user may convert the book to Traditional Chinese, if it is of a
+    # kind that can be. Told on the book's own page and in the lists, where
+    # its actions are offered; False in any other response.
+    can_convert_zh: bool = False
     display_title: str | None
     display_authors: list[str] | None
     display_series: str | None = None

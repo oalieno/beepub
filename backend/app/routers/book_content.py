@@ -46,6 +46,7 @@ from app.schemas.book import (
 )
 from app.services.access import (
     get_accessible_book,
+    may_convert_book,
 )
 from app.services.background import enqueue_after_commit
 from app.services.book_files import (
@@ -156,6 +157,8 @@ async def _contents(book: Book, *, current: bool = False) -> str:
 async def _convertible_book(book_id: uuid.UUID, user: User, db: AsyncSession) -> Book:
     require_upload_permission(user)
     book = await get_accessible_book(book_id, user, db)
+    if not may_convert_book(book, user):
+        raise errors.CONVERSION_NOT_ALLOWED()
     if book.is_image_book or not book.file_path or not os.path.exists(book.file_path):
         raise HTTPException(status_code=409, detail="This book has no text to convert")
     if book.format == "pdf":

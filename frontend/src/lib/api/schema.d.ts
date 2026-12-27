@@ -2841,6 +2841,11 @@ export interface components {
             calibre_added_at?: string | null;
             /** Calibre Id */
             calibre_id?: number | null;
+            /**
+             * Can Convert Zh
+             * @default false
+             */
+            can_convert_zh: boolean;
             /** Cover Path */
             cover_path: string | null;
             /**
@@ -3051,6 +3056,11 @@ export interface components {
             calibre_added_at?: string | null;
             /** Calibre Id */
             calibre_id?: number | null;
+            /**
+             * Can Convert Zh
+             * @default false
+             */
+            can_convert_zh: boolean;
             /** Cover Path */
             cover_path: string | null;
             /**

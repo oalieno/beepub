@@ -174,7 +174,8 @@ class Book(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
 
-    # Audit column only — nulled when the uploading user is deleted.
+    # Who added the book, wherever it is moved: they may convert it
+    # (access.may_convert_book). Nulled when that user is deleted.
     added_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

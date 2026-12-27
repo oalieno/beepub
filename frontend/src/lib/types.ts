@@ -99,6 +99,9 @@ export interface BookOut {
   has_original?: boolean;
   /** Upload responses only: reads as Simplified Chinese, not converted. */
   zh_simplified?: boolean;
+  /** This user may convert the book to Traditional Chinese, if it is of
+   *  a kind that can be. Told by the book's own address and the lists. */
+  can_convert_zh?: boolean;
   /** Per-spine-section text sizes; the reader interpolates reading
    *  percentage from these. Null until text extraction has run. */
   section_weights?: number[] | null;

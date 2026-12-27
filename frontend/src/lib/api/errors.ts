@@ -29,6 +29,7 @@ const MESSAGES: Record<string, () => string> = {
   cannot_demote_last_admin: () => m.error_cannot_demote_last_admin(),
   calibre_no_upload: () => m.error_calibre_no_upload(),
   conversation_not_found: () => m.error_conversation_not_found(),
+  conversion_not_allowed: () => m.error_conversion_not_allowed(),
   cover_not_found: () => m.error_cover_not_found(),
   wrong_password: () => m.error_wrong_password(),
   description_too_long: () => m.error_description_too_long(),

@@ -483,5 +483,5 @@ async def _hydrate_grouped_books(db: AsyncSession, user: User, book_ids: list) -
     books = (
         (await db.execute(select(Book).where(Book.id.in_(book_ids)))).scalars().all()
     )
-    cards = await book_cards(db, user.id, books, for_work=True)
+    cards = await book_cards(db, user, books, for_work=True)
     return {card.id: card for card in cards}

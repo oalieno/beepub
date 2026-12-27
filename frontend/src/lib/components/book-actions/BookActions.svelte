@@ -187,7 +187,10 @@
     // files are Calibre's to change.)
     if (b.format === "physical" || b.format === "pdf") return false;
     if (b.is_image_book || b.calibre_id != null) return false;
-    if (!(isAdmin || user?.can_upload)) return false;
+    // Everyone reads the same file, so rewriting it is for an admin and
+    // for whoever added the book. The server tells — but not in its answer
+    // to an edit, which is laid over the row: hence isAdmin first.
+    if (!isAdmin && !b.can_convert_zh) return false;
     try {
       const locale = new Intl.Locale(b.epub_language ?? "");
       return locale.language === "zh" && locale.maximize().script !== "Hant";

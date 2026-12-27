@@ -16,10 +16,10 @@ What the card says about the reader:
   favourite on any of them (``work_propagation``). Progress stays the
   edition's: a percentage through one translation says nothing about
   another;
-- how many editions the work has, when it has more than this one.
+- how many editions the work has, when it has more than this one;
+- whether they may convert it to Traditional Chinese (``access``).
 """
 
-import uuid
 from collections.abc import Sequence
 
 from sqlalchemy import select
@@ -27,7 +27,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.book import Book
 from app.models.reading import ReadingStatus, UserBookInteraction
+from app.models.user import User
 from app.schemas.book import BookWithInteractionOut
+from app.services.access import may_convert_book
 from app.services.work_propagation import (
     get_edition_count_map,
     get_work_propagated_interactions,
@@ -36,7 +38,7 @@ from app.services.work_propagation import (
 
 async def book_cards(
     db: AsyncSession,
-    user_id: uuid.UUID,
+    user: User,
     books: Sequence[Book],
     *,
     for_work: bool = False,
@@ -50,7 +52,7 @@ async def book_cards(
     ids = [b.id for b in books]
     edition_counts = await get_edition_count_map(db, ids)
     propagated = (
-        await get_work_propagated_interactions(db, ids, user_id) if for_work else {}
+        await get_work_propagated_interactions(db, ids, user.id) if for_work else {}
     )
     own = {
         row.book_id: row
@@ -63,7 +65,7 @@ async def book_cards(
                     UserBookInteraction.rating,
                     UserBookInteraction.reading_progress,
                 ).where(
-                    UserBookInteraction.user_id == user_id,
+                    UserBookInteraction.user_id == user.id,
                     UserBookInteraction.book_id.in_(ids),
                 )
             )
@@ -74,6 +76,7 @@ async def book_cards(
     for book in books:
         card = BookWithInteractionOut.model_validate(book)
         card.edition_count = edition_counts.get(book.id)
+        card.can_convert_zh = may_convert_book(book, user)
         mine = own.get(book.id)
         shared = propagated.get(book.id)
         if shared:

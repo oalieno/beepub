@@ -36,6 +36,7 @@ from app.schemas.book import (
 from app.services.access import (
     get_accessible_book,
     get_books,
+    may_convert_book,
 )
 from app.services.background import enqueue_after_commit
 from app.services.book_files import (
@@ -286,6 +287,7 @@ async def get_book(
     )
     out.has_unresolved_reports = report_result.scalar_one_or_none() is not None
     out.section_weights = await _section_weights(book_id, db)
+    out.can_convert_zh = may_convert_book(book, current_user)
     return out
 
 

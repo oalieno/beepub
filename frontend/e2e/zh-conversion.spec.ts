@@ -18,7 +18,7 @@ import {
  * Simplified-to-Traditional conversion. Never done unasked: an upload
  * that brings Simplified books ends with a question, every time; a book
  * already in the library is converted from its page, its highlights
- * carried along.
+ * carried along — by an admin, or by whoever added it.
  */
 
 test.use({ storageState: ADMIN_STATE });
@@ -234,4 +234,70 @@ test("a book is converted from its page, its highlights carried along", async ({
       { timeout: 15_000 },
     )
     .not.toBe(stale);
+});
+
+test("only the books a reader added are theirs to convert", async ({
+  page,
+  browser,
+}) => {
+  const upload = async (request: APIRequestContext) => {
+    const response = await request.post("/api/books", {
+      multipart: {
+        file: {
+          name: SIMPLIFIED_TXT_BOOK.file,
+          mimeType: "text/plain",
+          buffer: fs.readFileSync(
+            path.join(FIXTURES, SIMPLIFIED_TXT_BOOK.file),
+          ),
+        },
+        library_id: await libraryId(request),
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+    const id: string = (await response.json()).id;
+    created.push(id);
+    return id;
+  };
+
+  const admin = page.request;
+  const account = {
+    username: `converter-${Date.now()}`,
+    password: "converter-password-123",
+  };
+  const made = await admin.post("/api/admin/users", { data: account });
+  expect(made.ok()).toBeTruthy();
+  const userId = (await made.json()).id;
+  const context = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+  });
+  try {
+    const allowed = await admin.put(`/api/admin/users/${userId}/permissions`, {
+      data: { can_upload: true },
+    });
+    expect(allowed.ok()).toBeTruthy();
+    const login = await context.request.post("/api/auth/login", {
+      form: account,
+    });
+    expect(login.ok()).toBeTruthy();
+
+    const own = await upload(context.request);
+    const admins = await upload(admin);
+    const theirs = await context.newPage();
+    const convert = theirs.getByRole("menuitem", {
+      name: "Convert to Traditional Chinese",
+    });
+    await theirs.goto(`/books/${own}`);
+    await theirs.getByTitle("More actions").click();
+    await expect(convert).toBeVisible();
+
+    await theirs.goto(`/books/${admins}`);
+    await theirs.getByTitle("More actions").click();
+    await expect(
+      theirs.getByRole("menuitem", { name: "Add to shelf" }),
+    ).toBeVisible();
+    await expect(convert).toHaveCount(0);
+  } finally {
+    await context.close();
+    await admin.delete(`/api/admin/users/${userId}`);
+  }
 });

@@ -310,7 +310,7 @@ async def list_all_books(
             )
             books = result.scalars().all()
 
-    items = await book_cards(db, current_user.id, books)
+    items = await book_cards(db, current_user, books)
 
     return PaginatedBooksWithInteraction(
         items=items, total=total, offset=offset, around_index=around_index

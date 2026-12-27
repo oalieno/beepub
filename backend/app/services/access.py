@@ -1,4 +1,5 @@
-"""Which libraries and books a user may see.
+"""Which libraries and books a user may see, and whose text they may
+rewrite.
 
 The one place the rule is written. Every way into the data — the web
 API, OPDS, kosync, MCP, device sync — asks here, so a new one cannot
@@ -7,6 +8,9 @@ get it subtly different.
 The rule: an admin sees everything. Anyone else sees every library they
 have not been excluded from (``user_library_exclusions``), and a book
 when it is in at least one such library.
+
+A book's file is shared, so rewriting its text (as Traditional Chinese)
+is for an admin and for whoever added the book, while they may upload.
 """
 
 import uuid
@@ -100,6 +104,20 @@ async def get_accessible_book(book_id: uuid.UUID, user: User, db: AsyncSession) 
     if not await can_access_book(book_id, user, db):
         raise errors.ACCESS_DENIED()
     return book
+
+
+def may_convert_book(book: Book, user: User) -> bool:
+    """Whether this user may convert the book to Traditional Chinese. About
+    the user only: that they see the book, and that it is of a kind that
+    can be converted, is asked elsewhere.
+
+    Who added it is the book's own column. The one on its place in a library
+    (``LibraryBook.added_by``) names the admin once one has moved the book.
+    """
+    if user.role == UserRole.admin:
+        return True
+    # (Nobody's once the account that added it is gone: an admin's then.)
+    return user.can_upload and book.added_by == user.id
 
 
 async def get_books(db: AsyncSession, ids: list[uuid.UUID]) -> list[Book]:

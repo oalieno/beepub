@@ -1106,6 +1106,7 @@
   "error_cannot_demote_last_admin": "无法降级最后一位管理员",
   "error_calibre_no_upload": "无法上传到 Calibre 书库",
   "error_conversation_not_found": "找不到对话",
+  "error_conversion_not_allowed": "只有管理员或添加这本书的人可以转成繁体",
   "error_cover_not_found": "找不到封面",
   "error_wrong_password": "目前密码不正确",
   "error_description_too_long": "描述不得超过 2000 字符",
