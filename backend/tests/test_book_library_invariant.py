@@ -16,6 +16,13 @@ from app.database import get_db
 from app.deps import get_current_user, require_admin
 from app.main import app
 from app.models.user import User, UserRole
+from app.services.auth import create_access_token
+
+# The login itself is stood in for below. A request with a body still has to
+# bring one the server signed (app/sign_in_first.py).
+SIGNED_IN = {
+    "Authorization": f"Bearer {create_access_token({'sub': str(uuid.uuid4())})}"
+}
 
 
 def _make_admin() -> User:
@@ -44,7 +51,9 @@ def _cleanup() -> None:
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=SIGNED_IN
+    )
 
 
 class TestRandomBooksEmpty:

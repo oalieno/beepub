@@ -6,10 +6,12 @@ be bounded. ``DEFAULT`` holds for every route (main.py); one that needs
 another size names it (``max_body_size=``) from the list here.
 
 nginx keeps limits of its own (nginx/nginx.conf), because it writes a
-large body to disk before the backend hears of the request. Those are a
-little higher than these on purpose: the answer should be the backend's,
-which the app can read — nginx's own has no CORS headers, and the app
-takes that for a server it cannot reach. Change the two together.
+body to disk before the backend hears of the request — all but the
+larger ones, which it hands on as they come in. Its limits are a little
+higher than these on purpose: the answer should be the backend's, which
+the app can read — nginx's own has no CORS headers, and the app takes
+that for a server it cannot reach. Change the two together, and add a
+route that may be sent more than ``DEFAULT`` to nginx's list.
 """
 
 from app.services.storage import MAX_UPLOAD_SIZE

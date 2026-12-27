@@ -52,6 +52,7 @@ from app.routers import (
     works,
 )
 from app.services.auth import decode_token
+from app.sign_in_first import SignInFirst
 
 setup_logging(log_format=os.environ.get("LOG_FORMAT", "console"))
 
@@ -106,6 +107,9 @@ app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=["*"])
 # one has to be inside CORSMiddleware (added further down), or the app
 # could not read its answer — which rules out FastAPI(max_body_size=...).
 app.add_middleware(RequestBodyLimitMiddleware, max_body_size=body_limits.DEFAULT)
+# Outside the limit: an upload whose login has run out has to hear that it
+# did (401, and the client renews it), not that it is too large.
+app.add_middleware(SignInFirst)
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):

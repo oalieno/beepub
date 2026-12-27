@@ -10,7 +10,14 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.main import app
 from app.models.user import User, UserRole
+from app.services.auth import create_access_token
 from app.services.series import normalize_series_name
+
+# The login itself is stood in for below. A request with a body still has to
+# bring one the server signed (app/sign_in_first.py).
+SIGNED_IN = {
+    "Authorization": f"Bearer {create_access_token({'sub': str(uuid.uuid4())})}"
+}
 
 
 def _make_user() -> User:
@@ -130,6 +137,7 @@ class TestSeriesEndpoints:
             ) as client:
                 resp = await client.put(
                     "/api/series/rating",
+                    headers=SIGNED_IN,
                     json={
                         "series_name": "Foundation",
                         "library_id": LIB_ID,
@@ -149,6 +157,7 @@ class TestSeriesEndpoints:
             ) as client:
                 resp = await client.put(
                     "/api/series/rating",
+                    headers=SIGNED_IN,
                     json={
                         "series_name": "Foundation",
                         "library_id": LIB_ID,
@@ -168,6 +177,7 @@ class TestSeriesEndpoints:
             ) as client:
                 resp = await client.put(
                     "/api/series/rating",
+                    headers=SIGNED_IN,
                     json={
                         "series_name": "Foundation",
                         "library_id": LIB_ID,
@@ -187,6 +197,7 @@ class TestSeriesEndpoints:
             ) as client:
                 resp = await client.put(
                     "/api/series/rating",
+                    headers=SIGNED_IN,
                     json={
                         "series_name": "   ",
                         "library_id": LIB_ID,
@@ -206,6 +217,7 @@ class TestSeriesEndpoints:
             ) as client:
                 resp = await client.put(
                     "/api/series/notes",
+                    headers=SIGNED_IN,
                     json={
                         "series_name": "Foundation",
                         "library_id": LIB_ID,
