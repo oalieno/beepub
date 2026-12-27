@@ -15,6 +15,7 @@
   import PrivateNetworkCard from "#lib/components/settings/PrivateNetworkCard.svelte";
   import BackButton from "#lib/components/BackButton.svelte";
   import * as m from "#lib/paraglide/messages.js";
+  import HelpHint from "#lib/components/HelpHint.svelte";
 
   let settings = $state<AdminSettings | null>(null);
   let loading = $state(true);
@@ -631,7 +632,13 @@
       <!-- Embedding AI -->
       <Card.Root>
         <Card.Header>
-          <Card.Title>{m.admin_settings_embedding()}</Card.Title>
+          <Card.Title class="flex items-center gap-1.5">
+            {m.admin_settings_embedding()}
+            <HelpHint
+              about={m.admin_settings_embedding()}
+              text={m.admin_settings_embedding_help()}
+            />
+          </Card.Title>
           <Card.Description>
             {m.admin_settings_embedding_desc()}
           </Card.Description>

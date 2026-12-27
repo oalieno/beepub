@@ -181,7 +181,7 @@ test("a reset by an admin says what it ends, and ends it", async ({
   await page.goto(`/admin/users/${user.id}`);
   await page.getByRole("button", { name: "Reset Password" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("signed out on every device");
+  await expect(dialog).toContainText("signed out everywhere");
   await expect(dialog).toContainText("API tokens");
   await dialog.locator("#reset-password").fill(NEW);
   await dialog.getByRole("button", { name: "Reset Password" }).click();

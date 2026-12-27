@@ -30,6 +30,7 @@
   import BlockedNotice from "#lib/components/BlockedNotice.svelte";
   import BackButton from "#lib/components/BackButton.svelte";
   import * as m from "#lib/paraglide/messages.js";
+  import HelpHint from "#lib/components/HelpHint.svelte";
 
   let sources = $state<MetadataSourceOut[]>([]);
   let stats = $state<Record<string, MetadataSourceStats>>({});
@@ -276,12 +277,15 @@
   <BackButton href="/admin" label={m.nav_admin()} />
 
   <div class="mt-4 mb-6">
-    <h1 class="text-2xl font-bold text-foreground">
-      {m.admin_metadata_title()}
-    </h1>
-    <p class="mt-1 text-sm text-muted-foreground">
-      {m.admin_metadata_subtitle()}
-    </p>
+    <div class="flex items-center gap-2">
+      <h1 class="text-2xl font-bold text-foreground">
+        {m.admin_metadata_title()}
+      </h1>
+      <HelpHint
+        about={m.admin_metadata_title()}
+        text={m.admin_metadata_subtitle()}
+      />
+    </div>
   </div>
 
   {#if loading}

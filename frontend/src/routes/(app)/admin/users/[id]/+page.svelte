@@ -25,6 +25,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { goto } from "$app/navigation";
   import * as m from "#lib/paraglide/messages.js";
+  import HelpHint from "#lib/components/HelpHint.svelte";
 
   let userId = $derived(page.params.id as string);
   let user = $state<UserOut | null>(null);
@@ -283,12 +284,15 @@
           <div class="flex items-center gap-3 min-w-0">
             <Download size={18} class="text-muted-foreground shrink-0" />
             <div class="min-w-0">
-              <p class="text-sm font-medium text-foreground">
-                {m.admin_user_download_label()}
-              </p>
-              <p class="text-xs text-muted-foreground">
-                {m.admin_user_download_help()}
-              </p>
+              <div class="flex items-center gap-1.5">
+                <p class="text-sm font-medium text-foreground">
+                  {m.admin_user_download_label()}
+                </p>
+                <HelpHint
+                  about={m.admin_user_download_label()}
+                  text={m.admin_user_download_help()}
+                />
+              </div>
             </div>
           </div>
           <button

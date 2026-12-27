@@ -31,6 +31,7 @@
   import AppearanceSection from "#lib/components/settings/AppearanceSection.svelte";
   import ApiTokensSection from "#lib/components/settings/ApiTokensSection.svelte";
   import EReaderSection from "#lib/components/settings/EReaderSection.svelte";
+  import HelpHint from "#lib/components/HelpHint.svelte";
 
   let isAdmin = $derived($authStore.user?.role === UserRole.Admin);
 
@@ -377,10 +378,9 @@
               <Checkbox
                 id="revoke-api-tokens"
                 bind:checked={revokeApiTokens}
-                aria-describedby="revoke-api-tokens-hint"
                 class="mt-0.5 bg-card"
               />
-              <div class="space-y-1">
+              <div class="flex items-center gap-1.5">
                 <Label for="revoke-api-tokens" class="text-sm">
                   {apiTokens.length === 1
                     ? m.profile_password_revoke_token_one()
@@ -388,12 +388,10 @@
                         count: apiTokens.length,
                       })}
                 </Label>
-                <p
-                  id="revoke-api-tokens-hint"
-                  class="text-xs text-muted-foreground"
-                >
-                  {m.profile_password_revoke_tokens_hint()}
-                </p>
+                <HelpHint
+                  about="API Token"
+                  text={m.profile_password_revoke_tokens_hint()}
+                />
               </div>
             </div>
           {/if}

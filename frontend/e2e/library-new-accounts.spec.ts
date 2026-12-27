@@ -23,9 +23,13 @@ test("a library is created closed to new accounts, and opened to them later", as
     const atFirst = creating.getByRole("switch", { name: label });
     await expect(atFirst).toBeChecked();
     await atFirst.click();
-    await expect(
-      creating.getByText("When this is off, only admins see the library."),
-    ).toBeVisible();
+    // What it means is said on asking: under the mouse here.
+    const help = page.getByText("When off, only admins see it.");
+    await expect(help).toHaveCount(0);
+    await creating.getByRole("button", { name: /^What is this/ }).hover();
+    await expect(help).toBeVisible();
+    await creating.getByLabel("Name").hover();
+    await expect(help).toHaveCount(0);
     await creating.getByRole("button", { name: "Create Library" }).click();
 
     const card = page.locator(".group", {
@@ -40,9 +44,12 @@ test("a library is created closed to new accounts, and opened to them later", as
     const editing = page.getByRole("dialog", { name: "Edit library" });
     const later = editing.getByRole("switch", { name: label });
     await expect(later).not.toBeChecked();
+    // Asked for on a phone, it is a tap, which leaves the switch alone.
+    await editing.getByRole("button", { name: /^What is this/ }).click();
     await expect(
-      editing.getByText("This is for accounts created from now on."),
+      page.getByText("Only for accounts created from now on."),
     ).toBeVisible();
+    await expect(later).not.toBeChecked();
     await later.click();
     await editing.getByRole("button", { name: "Save" }).click();
     await expect(editing).toHaveCount(0);

@@ -9,6 +9,7 @@
   import { Label } from "#lib/components/ui/label/index.ts";
   import * as Card from "#lib/components/ui/card/index.ts";
   import * as m from "#lib/paraglide/messages.js";
+  import HelpHint from "#lib/components/HelpHint.svelte";
 
   // Applies at once, unlike the rest of the page: each entry is its own
   // decision, and one is often made from the list of what was blocked.
@@ -70,7 +71,10 @@
 
 <Card.Root id="private-network" class="scroll-mt-20">
   <Card.Header>
-    <Card.Title>{m.private_network()}</Card.Title>
+    <Card.Title class="flex items-center gap-1.5">
+      {m.private_network()}
+      <HelpHint about={m.private_network()} text={m.private_network_help()} />
+    </Card.Title>
     <Card.Description>{m.private_network_desc()}</Card.Description>
   </Card.Header>
   <Card.Content class="space-y-5">
