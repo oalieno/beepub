@@ -19,6 +19,7 @@
     LoaderCircle,
   } from "@lucide/svelte";
   import Modal from "#lib/components/Modal.svelte";
+  import NewAccountsSwitch from "#lib/components/NewAccountsSwitch.svelte";
   import BackButton from "#lib/components/BackButton.svelte";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import * as m from "#lib/paraglide/messages.js";
@@ -28,6 +29,7 @@
   let linkingPath = $state<string | null>(null);
   let linkName = $state("");
   let linkMode = $state<"sync" | "copy">("sync");
+  let linkOpen = $state(true);
   // Copying a linked library in: the confirmation, then (files that
   // cannot be read) the choice to go ahead without them.
   let copyTarget = $state<{
@@ -126,11 +128,13 @@
         calibre_path: path,
         name,
         mode: linkMode,
+        open_to_new_users: linkOpen,
       });
       toastStore.success(m.admin_calibre_linked({ name }));
       linkingPath = null;
       linkName = "";
       linkMode = "sync";
+      linkOpen = true;
       await loadData();
       if (result.library_id) {
         startPolling(result.library_id);
@@ -615,6 +619,10 @@
           </button>
         {/each}
       </div>
+      <NewAccountsSwitch
+        bind:open={linkOpen}
+        help={m.library_new_accounts_help_create()}
+      />
       <div class="flex justify-end gap-2 pt-2">
         <Button
           variant="ghost"

@@ -40,6 +40,11 @@ class Library(Base, TimestampMixin):
     last_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Off: an account made from now on starts out excluded from the library
+    # (services/new_accounts.py). Says nothing about the accounts there are.
+    open_to_new_users: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     # Audit column only — nulled when the creating user is deleted.
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

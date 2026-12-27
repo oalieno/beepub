@@ -34,6 +34,7 @@ from app.services.calibre import (
     scan_calibre_libraries,
     sync_calibre_library,
 )
+from app.services.new_accounts import start_account, start_library
 from app.services.settings import (
     SECRET_SETTINGS,
     get_all_settings,
@@ -80,6 +81,7 @@ async def create_user(
     )
     db.add(user)
     try:
+        await start_account(user, db)
         await db.commit()
     except IntegrityError:
         # Concurrent create racing past the existence check above
@@ -210,6 +212,7 @@ async def get_user_library_access(
             library_id=lib.id,
             library_name=lib.name,
             excluded=lib.id in excluded_ids,
+            open_to_new_users=lib.open_to_new_users,
         )
         for lib in libraries
     ]
@@ -283,6 +286,8 @@ class CalibreLibraryCreate(BaseModel):
     # "sync": the books stay in Calibre's folder and follow it.
     # "copy": they are copied in and the library is BeePub's own.
     mode: Literal["sync", "copy"] = "sync"
+    # As for any library created (schemas/library.py).
+    open_to_new_users: bool = True
 
 
 class CalibreCopyRequest(BaseModel):
@@ -347,9 +352,12 @@ async def link_calibre_library(
     library = Library(
         name=lib_name,
         calibre_path=body.calibre_path,
+        open_to_new_users=body.open_to_new_users,
         created_by=current_user.id,
     )
     db.add(library)
+    # (Closed before there is a book in it: the sync starts after this.)
+    await start_library(library, current_user, db)
     await db.commit()
     await db.refresh(library)
 

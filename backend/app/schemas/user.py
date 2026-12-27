@@ -52,6 +52,7 @@ class UserLibraryAccessOut(BaseModel):
     library_id: uuid.UUID
     library_name: str
     excluded: bool
+    open_to_new_users: bool
 
 
 class UserLibraryAccessUpdate(BaseModel):

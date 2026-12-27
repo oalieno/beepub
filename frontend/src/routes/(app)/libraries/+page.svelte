@@ -7,6 +7,8 @@
   import { confirmDialog } from "#lib/stores/confirm.ts";
   import Modal from "#lib/components/Modal.svelte";
   import CollectionCard from "#lib/components/CollectionCard.svelte";
+  import LibraryIcon from "#lib/components/LibraryIcon.svelte";
+  import NewAccountsSwitch from "#lib/components/NewAccountsSwitch.svelte";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import type { LibraryOut } from "#lib/types.ts";
   import { UserRole } from "#lib/types.ts";
@@ -58,6 +60,7 @@
   let showCreateModal = $state(false);
   let createName = $state("");
   let createDesc = $state("");
+  let createOpen = $state(true);
   let creating = $state(false);
 
   async function handleCreate() {
@@ -67,6 +70,7 @@
       const lib = await librariesApi.create({
         name: createName,
         description: createDesc || undefined,
+        open_to_new_users: createOpen,
       });
       libraries = [
         ...libraries,
@@ -75,6 +79,7 @@
       showCreateModal = false;
       createName = "";
       createDesc = "";
+      createOpen = true;
       toastStore.success(m.library_created());
     } catch (e) {
       toastStore.error((e as Error).message);
@@ -86,12 +91,14 @@
   let editingLibrary = $state<LibraryOut | null>(null);
   let editName = $state("");
   let editDesc = $state("");
+  let editOpen = $state(true);
   let saving = $state(false);
 
   function openEdit(lib: LibraryOut) {
     editingLibrary = lib;
     editName = lib.name;
     editDesc = lib.description ?? "";
+    editOpen = lib.open_to_new_users;
   }
 
   async function handleEditSave() {
@@ -101,6 +108,7 @@
       const updated = await librariesApi.update(editingLibrary.id, {
         name: editName,
         description: editDesc,
+        open_to_new_users: editOpen,
       });
       libraries = libraries.map((l) =>
         l.id === updated.id ? { ...l, ...updated } : l,
@@ -177,7 +185,10 @@
           badgeClass="bg-amber-500/15 text-amber-600"
         >
           {#snippet icon()}
-            <Library class="text-muted-foreground/50 shrink-0" size={16} />
+            <LibraryIcon
+              closed={isAdmin && !lib.open_to_new_users}
+              class="text-muted-foreground/50"
+            />
           {/snippet}
           {#snippet overlay()}
             {#if isAdmin}
@@ -249,6 +260,10 @@
         class="w-full border border-input bg-card rounded-xl px-3 py-2.5 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
       />
     </div>
+    <NewAccountsSwitch
+      bind:open={createOpen}
+      help={m.library_new_accounts_help_create()}
+    />
     <div class="flex justify-end gap-2 pt-2">
       <button
         class="px-4 py-2 text-sm text-muted-foreground hover:text-foreground"
@@ -295,6 +310,10 @@
         class="w-full border border-input bg-card rounded-xl px-3 py-2.5 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
       />
     </div>
+    <NewAccountsSwitch
+      bind:open={editOpen}
+      help={m.library_new_accounts_help_edit()}
+    />
     <div class="flex justify-end gap-2 pt-2">
       <button
         class="px-4 py-2 text-sm text-muted-foreground hover:text-foreground"

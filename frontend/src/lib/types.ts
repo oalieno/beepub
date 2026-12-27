@@ -41,6 +41,8 @@ export interface UserLibraryAccess {
   library_id: string;
   library_name: string;
   excluded: boolean;
+  /** Accounts made from now on start out with it. */
+  open_to_new_users: boolean;
 }
 
 export interface LibraryOut {
@@ -49,6 +51,8 @@ export interface LibraryOut {
   description: string | null;
   cover_image: string | null;
   calibre_path: string | null;
+  /** Accounts made from now on start out seeing it. */
+  open_to_new_users: boolean;
   // (null once the account that made it is gone)
   created_by: string | null;
   created_at: string;

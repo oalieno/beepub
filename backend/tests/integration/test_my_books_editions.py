@@ -200,7 +200,8 @@ async def test_migration_071_keeps_one_of_each_set_of_copies(admin_client):
             await db.commit()
 
     _alembic("stamp", "070")
-    _alembic("upgrade", "head")
+    _alembic("upgrade", "071")
+    _alembic("stamp", "head")
 
     assert set(await _mine(admin_client, status="currently_reading")) == {
         reading_rest[0]

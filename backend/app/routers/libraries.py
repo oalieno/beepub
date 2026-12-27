@@ -18,6 +18,7 @@ from app.schemas.library import (
     LibraryUpdate,
 )
 from app.services.access import accessible_libraries_condition, get_accessible_library
+from app.services.new_accounts import one_at_a_time, start_library
 
 router = APIRouter(prefix="/api/libraries", tags=["libraries"])
 
@@ -89,6 +90,7 @@ async def create_library(
 ):
     library = Library(**body.model_dump(), created_by=current_user.id)
     db.add(library)
+    await start_library(library, current_user, db)
     await db.commit()
     await db.refresh(library)
     return library
@@ -115,6 +117,8 @@ async def update_library(
     library = result.scalar_one_or_none()
     if not library:
         raise errors.LIBRARY_NOT_FOUND()
+    if body.open_to_new_users is not None:
+        await one_at_a_time(db)
     for field, value in body.model_dump(exclude_none=True).items():
         setattr(library, field, value)
     await db.commit()

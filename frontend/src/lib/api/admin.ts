@@ -29,10 +29,25 @@ export const adminApi = {
       UserLibraryAccess[]
     >,
 
-  updateLibraryAccess: (userId: string, excludedLibraryIds: string[]) =>
-    put(`/admin/users/${userId}/library-access`, {
-      excluded_library_ids: excludedLibraryIds,
-    }),
+  /** Close these libraries to a user, or open them; what they see then.
+   *  The server takes the whole list, so it is read anew first: a library
+   *  the caller does not know of, made meanwhile, is left as it is. */
+  setLibraryAccess: async (
+    userId: string,
+    libraryIds: string[],
+    excluded: boolean,
+  ): Promise<UserLibraryAccess[]> => {
+    const changed = new Set(libraryIds);
+    const access = (await adminApi.getLibraryAccess(userId)).map((a) =>
+      changed.has(a.library_id) ? { ...a, excluded } : a,
+    );
+    await put(`/admin/users/${userId}/library-access`, {
+      excluded_library_ids: access
+        .filter((a) => a.excluded)
+        .map((a) => a.library_id),
+    });
+    return access;
+  },
 
   // Stats
   getStats: () =>
@@ -48,6 +63,7 @@ export const adminApi = {
     calibre_path: string;
     name?: string;
     mode?: "sync" | "copy";
+    open_to_new_users?: boolean;
   }) =>
     post("/admin/calibre/libraries", data) as Promise<{
       library_id: string;

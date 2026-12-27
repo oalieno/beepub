@@ -3295,6 +3295,11 @@ export interface components {
             mode: "sync" | "copy";
             /** Name */
             name?: string | null;
+            /**
+             * Open To New Users
+             * @default true
+             */
+            open_to_new_users: boolean;
         };
         /** CalibreLibraryUpdate */
         CalibreLibraryUpdate: {
@@ -3907,6 +3912,11 @@ export interface components {
             description?: string | null;
             /** Name */
             name: string;
+            /**
+             * Open To New Users
+             * @default true
+             */
+            open_to_new_users: boolean;
         };
         /** LibraryListOut */
         LibraryListOut: {
@@ -3935,6 +3945,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Open To New Users */
+            open_to_new_users: boolean;
             /**
              * Preview Book Ids
              * @default []
@@ -3963,6 +3975,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Open To New Users */
+            open_to_new_users: boolean;
         };
         /** LibraryUpdate */
         LibraryUpdate: {
@@ -3970,6 +3984,8 @@ export interface components {
             description?: string | null;
             /** Name */
             name?: string | null;
+            /** Open To New Users */
+            open_to_new_users?: boolean | null;
         };
         /** LoginResponse */
         LoginResponse: {
@@ -4632,6 +4648,8 @@ export interface components {
             library_id: string;
             /** Library Name */
             library_name: string;
+            /** Open To New Users */
+            open_to_new_users: boolean;
         };
         /** UserLibraryAccessUpdate */
         UserLibraryAccessUpdate: {

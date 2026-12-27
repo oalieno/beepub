@@ -37,6 +37,19 @@ or CB7 files.
 To use an existing Calibre library, see [Calibre](/calibre/). BeePub reads it in
 place and never writes to it.
 
+## Choose who sees a library
+
+Every account can see every library, unless an admin turns a library off for it
+under **Admin → Users**.
+
+To keep a library to yourself or to a few people, turn off **New accounts can see
+this library** when you create it. Only admins see it then. Open it to the people
+it is for on their pages under **Admin → Users**.
+
+You can also change this later, with **Edit library** in the library's menu. It
+then applies to accounts created from that point on: what existing accounts can
+see stays as it is.
+
 ## Change the settings
 
 BeePub starts without any configuration. To change the port, the version or

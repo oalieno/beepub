@@ -38,6 +38,10 @@ first.
    - **Copy into BeePub**: the book files are copied into BeePub. The result is
      an ordinary library that no longer follows Calibre.
 
+   To keep the library private, turn off **New accounts can see this library**.
+   Only admins see it then: see
+   [Choose who sees a library](/install/#choose-who-sees-a-library).
+
 4. Select **Link & Sync** or **Link & Copy**. Progress is shown on the same
    page. A large library takes a while.
 

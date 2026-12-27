@@ -31,6 +31,7 @@ from app.services.auth import (
     device_named_by,
     issue_tokens,
 )
+from app.services.new_accounts import start_account
 from app.services.settings import get_setting
 
 router = APIRouter(prefix="/api/auth", tags=["auth"], max_body_size=body_limits.SMALL)
@@ -229,6 +230,7 @@ async def register(
     )
     db.add(user)
     try:
+        await start_account(user, db)
         await db.commit()
     except IntegrityError:
         # (An admin adding the same name does not wait for the lock.)

@@ -12,13 +12,13 @@
     User,
     Download,
     Upload,
-    Library,
     KeyRound,
     Trash2,
     TriangleAlert,
   } from "@lucide/svelte";
   import { authStore } from "#lib/stores/auth.ts";
   import BackButton from "#lib/components/BackButton.svelte";
+  import LibraryIcon from "#lib/components/LibraryIcon.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
@@ -88,25 +88,26 @@
     }
   }
 
+  // One change at a time: each reads what the one before it wrote.
+  let lastChange: Promise<unknown> = Promise.resolve();
+  function setExcluded(libraryIds: string[], excluded: boolean) {
+    const change = lastChange.then(async () => {
+      libraryAccess = await adminApi.setLibraryAccess(
+        userId,
+        libraryIds,
+        excluded,
+      );
+    });
+    lastChange = change.catch(() => {});
+    return change;
+  }
+
   async function toggleLibraryExclusion(libraryId: string) {
     const current = libraryAccess.find((a) => a.library_id === libraryId);
     if (!current) return;
 
-    const newExcluded = libraryAccess
-      .map((a) => {
-        if (a.library_id === libraryId) {
-          return { ...a, excluded: !a.excluded };
-        }
-        return a;
-      })
-      .filter((a) => a.excluded)
-      .map((a) => a.library_id);
-
     try {
-      await adminApi.updateLibraryAccess(userId, newExcluded);
-      libraryAccess = libraryAccess.map((a) =>
-        a.library_id === libraryId ? { ...a, excluded: !a.excluded } : a,
-      );
+      await setExcluded([libraryId], !current.excluded);
       toastStore.success(
         `${current.excluded ? "Granted" : "Revoked"} access to ${current.library_name}`,
       );
@@ -116,14 +117,11 @@
   }
 
   async function setAllLibraryAccess(grantAll: boolean) {
-    const newExcluded = grantAll ? [] : libraryAccess.map((a) => a.library_id);
-
     try {
-      await adminApi.updateLibraryAccess(userId, newExcluded);
-      libraryAccess = libraryAccess.map((a) => ({
-        ...a,
-        excluded: !grantAll,
-      }));
+      await setExcluded(
+        libraryAccess.map((a) => a.library_id),
+        !grantAll,
+      );
       toastStore.success(
         grantAll ? "Granted all library access" : "Revoked all library access",
       );
@@ -377,7 +375,11 @@
             {#each libraryAccess as lib}
               <div class="flex items-center justify-between gap-4">
                 <div class="flex items-center gap-3 min-w-0">
-                  <Library size={18} class="text-muted-foreground shrink-0" />
+                  <LibraryIcon
+                    closed={!lib.open_to_new_users}
+                    size={18}
+                    class="text-muted-foreground"
+                  />
                   <span class="text-sm font-medium text-foreground truncate"
                     >{lib.library_name}</span
                   >

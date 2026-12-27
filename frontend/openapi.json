@@ -2230,6 +2230,11 @@
               }
             ],
             "title": "Name"
+          },
+          "open_to_new_users": {
+            "default": true,
+            "title": "Open To New Users",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3926,6 +3931,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "open_to_new_users": {
+            "default": true,
+            "title": "Open To New Users",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4000,6 +4010,10 @@
             "title": "Name",
             "type": "string"
           },
+          "open_to_new_users": {
+            "title": "Open To New Users",
+            "type": "boolean"
+          },
           "preview_book_ids": {
             "default": [],
             "items": {
@@ -4015,6 +4029,7 @@
           "name",
           "description",
           "cover_image",
+          "open_to_new_users",
           "created_at"
         ],
         "title": "LibraryListOut",
@@ -4080,6 +4095,10 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "open_to_new_users": {
+            "title": "Open To New Users",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4087,6 +4106,7 @@
           "name",
           "description",
           "cover_image",
+          "open_to_new_users",
           "created_at"
         ],
         "title": "LibraryOut",
@@ -4115,6 +4135,17 @@
               }
             ],
             "title": "Name"
+          },
+          "open_to_new_users": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open To New Users"
           }
         },
         "title": "LibraryUpdate",
@@ -6261,12 +6292,17 @@
           "library_name": {
             "title": "Library Name",
             "type": "string"
+          },
+          "open_to_new_users": {
+            "title": "Open To New Users",
+            "type": "boolean"
           }
         },
         "required": [
           "library_id",
           "library_name",
-          "excluded"
+          "excluded",
+          "open_to_new_users"
         ],
         "title": "UserLibraryAccessOut",
         "type": "object"
