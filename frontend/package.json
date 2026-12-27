@@ -19,6 +19,7 @@
   "devDependencies": {
     "@capacitor/cli": "^8.6.2",
     "@inlang/paraglide-js": "^2.29.3",
+    "@inlang/plugin-message-format": "^4.6.4",
     "@internationalized/date": "^3.12.4",
     "@lucide/svelte": "^1.76.0",
     "@playwright/test": "^1.65.1",
