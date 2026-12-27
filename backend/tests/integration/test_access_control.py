@@ -177,3 +177,23 @@ async def test_library_scoped_list_carries_user_rating(admin_client):
     by_id = {item["id"]: item for item in response.json()["items"]}
     assert by_id[rated["id"]]["user_rating"] == 4.5
     assert by_id[unrated["id"]]["user_rating"] is None
+
+
+async def test_refreshing_a_books_metadata_is_for_an_admin(admin_client, user_client):
+    """It writes to what every reader sees, and asks other sites."""
+    library_id = await create_library(admin_client)
+    book = await upload_epub(admin_client, library_id)
+    refresh = f"/api/books/{book['id']}/refresh"
+
+    response = await user_client.post(refresh)
+    assert response.status_code == 403
+    # Nor for one who may upload, who can see the book as well.
+    user_id = await _user_id(admin_client, USER_CREDENTIALS["username"])
+    await admin_client.put(
+        f"/api/admin/users/{user_id}/permissions", json={"can_upload": True}
+    )
+    assert (await user_client.post(refresh)).status_code == 403
+
+    response = await admin_client.post(refresh)
+    assert response.status_code == 200
+    assert response.json() == {"status": "queued"}

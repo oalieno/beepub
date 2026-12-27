@@ -444,7 +444,7 @@ async def update_books_metadata(
 @router.post("/{book_id}/refresh")
 async def refresh_book_metadata(
     book_id: uuid.UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     await get_accessible_book(book_id, current_user, db)
