@@ -128,9 +128,10 @@ curl -LO https://raw.githubusercontent.com/oalieno/beepub/main/docker-compose.ym
 docker compose up -d
 ```
 
-Open `http://localhost` and register. The first account becomes the admin.
-A JWT secret is generated on first start and kept in the `data` volume, and
-the database is only reachable inside the compose network.
+Open `http://localhost` and register, before BeePub can be reached from the
+internet: the first account becomes the admin. A JWT secret is generated on
+first start and kept in the `data` volume, and the database is only reachable
+inside the compose network.
 
 Using Portainer, Synology Container Manager or another compose UI? Paste
 `docker-compose.yml` as the stack definition; it refers to no other files.

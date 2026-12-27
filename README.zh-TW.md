@@ -106,7 +106,7 @@ curl -LO https://raw.githubusercontent.com/oalieno/beepub/main/docker-compose.ym
 docker compose up -d
 ```
 
-開啟 `http://localhost` 註冊，第一個帳號即為管理員。JWT 密鑰會在第一次啟動時自動產生，存在 `data`
+開啟 `http://localhost` 註冊，第一個帳號即為管理員，請在開放對外連線之前完成。JWT 密鑰會在第一次啟動時自動產生，存在 `data`
 volume 裡；資料庫僅能從 compose 網路內部連線。
 
 使用 Portainer、Synology Container Manager 或其他 compose 介面時，可直接將 `docker-compose.yml`

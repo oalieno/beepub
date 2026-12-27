@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     # auth is bypassed — the operator creates the demo account manually and
     # chooses to publish its credentials here.
     #
+    # Set a demo up with the flag off: register the admin, have the admin
+    # create the demo account, and only then turn it on. With it on nobody
+    # can register, not even on a server that has no accounts.
+    #
     # Visitors cannot lock each other out: the demo account's password
     # cannot be changed, and it is let in whatever others have tried.
     demo_mode: bool = False

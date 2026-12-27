@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,10 +61,12 @@ def _cookie_secure(request: Request) -> bool:
     # Browsers reject Set-Cookie with Secure over plain http (localhost
     # excepted), so an unconditional Secure flag breaks login entirely for
     # instances reached as http://<lan-ip>:<port>. Follow the scheme of the
-    # original request instead — ProxyHeadersMiddleware has already applied
-    # X-Forwarded-Proto, which nginx preserves from any TLS-terminating
-    # proxy in front of it.
-    return request.url.scheme == "https"
+    # original request instead: X-Forwarded-Proto, which nginx preserves
+    # from any TLS-terminating proxy in front of it. Two proxies may each
+    # have written theirs ("https, http"); the first is the browser's. (The
+    # page server reads it the same way: frontend/src/hooks.server.ts.)
+    forwarded = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip()
+    return (forwarded or request.url.scheme) == "https"
 
 
 def _set_access_cookie(response: Response, token: str, secure: bool) -> None:
@@ -162,16 +164,47 @@ async def registration_status(db: Annotated[AsyncSession, Depends(get_db)]):
         if settings.demo_mode
         else None
     )
-    count_result = await db.execute(select(func.count(User.id)))
-    user_count = count_result.scalar()
-    if user_count == 0:
-        return {"registration_enabled": True, "first_user": True, "demo": demo}
-    reg_enabled = await get_setting(db, "registration_enabled")
+    first_user = await _awaits_the_first_user(db)
     return {
-        "registration_enabled": reg_enabled == "true",
-        "first_user": False,
+        "registration_enabled": first_user or await _registration_open(db),
+        "first_user": first_user,
         "demo": demo,
     }
+
+
+# A demo is open to everyone as it is. Nobody can register with it, also
+# when it has no accounts yet: that would be its admin.
+
+
+async def _awaits_the_first_user(db: AsyncSession) -> bool:
+    if settings.demo_mode:
+        return False
+    result = await db.execute(select(func.count(User.id)))
+    return result.scalar() == 0
+
+
+async def _registration_open(db: AsyncSession) -> bool:
+    if settings.demo_mode:
+        return False
+    return await get_setting(db, "registration_enabled") == "true"
+
+
+async def _role_for_new_account(db: AsyncSession, username: str) -> UserRole:
+    """The first account is the admin's. After that registering has to be
+    allowed, and the name free — asked in this order: with registration
+    closed, this must not tell a stranger which usernames exist."""
+    if await _awaits_the_first_user(db):
+        return UserRole.admin
+    if not await _registration_open(db):
+        raise errors.REGISTRATION_CLOSED()
+    existing = await db.execute(select(User).where(User.username == username))
+    if existing.scalar_one_or_none():
+        raise errors.USERNAME_EXISTS(status_code=400)
+    return UserRole.user
+
+
+# Held by the one registering; the number only has to be nobody else's.
+_REGISTRATION_LOCK = 7_233_701
 
 
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
@@ -181,32 +214,26 @@ async def register(
     body: RegisterRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    # First user becomes admin
-    count_result = await db.execute(select(func.count(User.id)))
-    user_count = count_result.scalar()
-    role = UserRole.admin if user_count == 0 else UserRole.user
-
-    # If not the first user, check if registration is enabled — before
-    # anything is said about the name: with registration closed, this
-    # must not tell a stranger which usernames exist.
-    if user_count > 0:
-        reg_enabled = await get_setting(db, "registration_enabled")
-        if reg_enabled != "true":
-            raise errors.REGISTRATION_CLOSED()
-
-    existing = await db.execute(select(User).where(User.username == body.username))
-    if existing.scalar_one_or_none():
-        raise errors.USERNAME_EXISTS(status_code=400)
-
+    await _role_for_new_account(db, body.username)  # before the work of hashing
     password_hash, kosync_key_hash = await passwords.hashes_of(db, body.password)
+    # From here to the commit one at a time, or two who register at once
+    # both find that nobody was there before them.
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(:lock)"), {"lock": _REGISTRATION_LOCK}
+    )
     user = User(
         username=body.username,
         password_hash=password_hash,
         kosync_key_hash=kosync_key_hash,
-        role=role,
+        role=await _role_for_new_account(db, body.username),
     )
     db.add(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # (An admin adding the same name does not wait for the lock.)
+        await db.rollback()
+        raise errors.USERNAME_EXISTS(status_code=400) from None
     await db.refresh(user)
     return user
 

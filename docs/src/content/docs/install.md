@@ -18,6 +18,9 @@ docker compose up -d
 Open `http://localhost`, or `http://` and the address of the server, and create
 an account. **The first account becomes the admin.**
 
+Do this before BeePub can be reached from the internet. As long as it has no
+account, anyone who can open the page can create the first one.
+
 After that, registration is closed. Add other people under **Admin → Users**, or
 let them register by turning registration on under **Admin → Settings**.
 
