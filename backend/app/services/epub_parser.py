@@ -1,6 +1,7 @@
 import logging
 import posixpath
 import re
+from functools import cache
 from typing import Any
 
 from app.services.isbn import is_valid_isbn
@@ -173,6 +174,7 @@ def extract_cover(file_path: str, cover_path: str) -> bool:
         base_dir = posixpath.dirname(base_href)
         return posixpath.normpath(posixpath.join(base_dir, target))
 
+    @cache  # (A spine may name a document again and again.)
     def _resolve_image_from_document(doc_href: str) -> Any | None:
         doc_item = book.get_item_with_href(doc_href)
         if not doc_item:

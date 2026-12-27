@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import cache
 
 from lxml import html
 
@@ -47,6 +48,12 @@ def _html_to_text(content: bytes) -> str:
         # Fallback: decode and strip tags with regex
         text = content.decode("utf-8", errors="ignore")
         return replace_tags(_TAG_RE, "", text)
+
+
+def _item_text(item: epub.EpubItem) -> str:
+    """(Behind a ``cache`` where a whole spine is read: it may name an item
+    again and again.)"""
+    return _html_to_text(item.get_content()).strip()
 
 
 def _get_spine_items(book: epub.EpubBook) -> list[tuple[int, epub.EpubItem]]:
@@ -108,6 +115,11 @@ class SpinePictures:
 
 def count_picture_pages(book: epub.EpubBook) -> SpinePictures:
     """Count the linear spine items and the picture pages among them."""
+
+    @cache
+    def is_picture(item: epub.EpubItem) -> bool:
+        return is_picture_text(_body_text(item.get_content()))
+
     linear = pictures = 0
     for spine_entry in book.spine:
         if isinstance(spine_entry, tuple):
@@ -120,8 +132,7 @@ def count_picture_pages(book: epub.EpubBook) -> SpinePictures:
         if item is None:
             continue
         linear += 1
-        if is_picture_text(_body_text(item.get_content())):
-            pictures += 1
+        pictures += is_picture(item)
     return SpinePictures(linear=linear, pictures=pictures)
 
 
@@ -167,10 +178,10 @@ def extract_full_text(file_path: str, max_chars: int = 500_000) -> list[TextChun
 def _chunks_of(book: epub.EpubBook, max_chars: int) -> list[TextChunk]:
     chunks: list[TextChunk] = []
     total_chars = 0
+    text_of = cache(_item_text)
 
     for idx, item in _get_spine_items(book):
-        content = item.get_content()
-        text = _html_to_text(content).strip()
+        text = text_of(item)
         if not text:
             continue
 
@@ -221,13 +232,13 @@ def extract_text_up_to(
     )
     parts: list[str] = []
     total_chars = 0
+    text_of = cache(_item_text)
 
     for idx, item in _get_spine_items(book):
         if spine_cutoff is not None and idx > spine_cutoff:
             break
 
-        content = item.get_content()
-        text = _html_to_text(content).strip()
+        text = text_of(item)
         if not text:
             continue
 

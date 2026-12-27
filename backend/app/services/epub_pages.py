@@ -11,6 +11,7 @@ import posixpath
 import re
 import zipfile
 from dataclasses import asdict, dataclass
+from functools import cache
 
 from lxml import etree
 from PIL import Image
@@ -133,6 +134,35 @@ def read_page_manifest(file_path: str) -> PageManifest:
             direction = spine.get("page-progression-direction") or "default"
 
         names = set(zf.namelist())
+
+        # (Looked at once, however often the spine names it.)
+        @cache
+        def look(
+            path: str, media_type: str
+        ) -> tuple[str | None, tuple[int, int] | None]:
+            """The image a page shows, and the page's size."""
+            image = None
+            size = None
+            if media_type in _XHTML_TYPES and path in names:
+                text = zf.read(path).decode("utf-8", errors="replace")
+                shown = _first_value(_IMG_RE, _SRC_RE, text) or _first_value(
+                    _SVG_IMAGE_RE, _HREF_RE, text
+                )
+                if shown:
+                    candidate = _resolve(path, shown)
+                    if candidate in names:
+                        image = candidate
+                size = _viewport(text)
+            elif media_type.startswith("image/") and path in names:
+                image = path
+            if size is None and image is not None:
+                try:
+                    with Image.open(io.BytesIO(zf.read(image))) as im:
+                        size = im.size
+                except Exception:
+                    size = None
+            return image, size
+
         pages: list[Page] = []
         for itemref in [] if spine is None else spine.iterfind("opf:itemref", _OPF_NS):
             item = items.get(itemref.get("idref"))
@@ -140,26 +170,7 @@ def read_page_manifest(file_path: str) -> PageManifest:
                 continue
             href, media_type, item_props = item
             page_path = _resolve(opf_path, href)
-            image = None
-            size = None
-            if media_type in _XHTML_TYPES and page_path in names:
-                text = zf.read(page_path).decode("utf-8", errors="replace")
-                shown = _first_value(_IMG_RE, _SRC_RE, text) or _first_value(
-                    _SVG_IMAGE_RE, _HREF_RE, text
-                )
-                if shown:
-                    candidate = _resolve(page_path, shown)
-                    if candidate in names:
-                        image = candidate
-                size = _viewport(text)
-            elif media_type.startswith("image/") and page_path in names:
-                image = page_path
-            if size is None and image is not None:
-                try:
-                    with Image.open(io.BytesIO(zf.read(image))) as im:
-                        size = im.size
-                except Exception:
-                    size = None
+            image, size = look(page_path, media_type)
             spread = _spread(itemref.get("properties", "")) or _spread(item_props)
             pages.append(
                 Page(

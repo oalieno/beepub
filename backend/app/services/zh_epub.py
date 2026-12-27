@@ -364,6 +364,11 @@ class _Package:
     documents: list[str]  # every XHTML in the manifest
     ncx: list[str]
 
+    def pages(self) -> list[str]:
+        """The documents in the order they are read, each once."""
+        documents = set(self.documents)
+        return [path for path in dict.fromkeys(self.spine) if path in documents]
+
 
 def _read_package(zf: zipfile.ZipFile) -> _Package:
     names = {n.lower(): n for n in zf.namelist()}
@@ -536,9 +541,7 @@ def preview(src: str) -> list[Segment] | None:
     scanned = 0
     with zipfile.ZipFile(src) as zf:
         package = _read_package(zf)
-        for path in filter(None, package.spine):
-            if path not in package.documents:
-                continue
+        for path in package.pages():
             text = _lines(_decode(zf.read(path))[0])
             for match in _SENTENCE.finditer(text):
                 sentence = match.group(1).strip()
@@ -571,9 +574,7 @@ def sample_text(src: str, limit: int = 20_000) -> str:
     size = 0
     with zipfile.ZipFile(src) as zf:
         package = _read_package(zf)
-        for path in filter(None, package.spine):
-            if path not in package.documents:
-                continue
+        for path in package.pages():
             raw, _ = _decode(zf.read(path))
             text = html.unescape(_without_markup(body_of(raw) or ""))
             parts.append(text)

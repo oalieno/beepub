@@ -630,6 +630,7 @@ class EpubBook(object):  # noqa: UP004
 
         self.metadata = {}
         self.items = []
+        self._index = None  # see _indexed
         self.spine = []
         self.guide = []
         self.pages = []
@@ -848,11 +849,7 @@ class EpubBook(object):  # noqa: UP004
         :Returns:
           Returns item object. Returns None if nothing was found.
         """
-        for item in self.get_items():
-            if item.id == uid:
-                return item
-
-        return None
+        return self._indexed()[0].get(uid)
 
     def get_item_with_href(self, href):
         """
@@ -866,11 +863,18 @@ class EpubBook(object):  # noqa: UP004
         :Returns:
           Returns item object. Returns None if nothing was found.
         """
-        for item in self.get_items():
-            if item.get_name() == href:
-                return item
+        return self._indexed()[1].get(href)
 
-        return None
+    def _indexed(self):
+        # BeePub: the items by id and by name, the first one of each. A spine
+        # looks up every item, and some books have thousands.
+        if self._index is None or self._index[2] != len(self.items):
+            by_id, by_name = {}, {}
+            for item in self.items:
+                by_id.setdefault(item.id, item)
+                by_name.setdefault(item.get_name(), item)
+            self._index = by_id, by_name, len(self.items)
+        return self._index
 
     def get_items(self):
         """
@@ -1601,6 +1605,7 @@ class EpubReader(object):  # noqa: UP004
         self.file_name = epub_file_name
         self.book = EpubBook()
         self.zf = None
+        self._files = {}
 
         self.opf_file = ""
         self.opf_dir = ""
@@ -1638,6 +1643,12 @@ class EpubReader(object):  # noqa: UP004
     def read_file(self, name):
         # Raises KeyError
         name = zip_path.normpath(name)
+        # BeePub: read once, and held once, however many items name it.
+        if name not in self._files:
+            self._files[name] = self._read_from_zip(name)
+        return self._files[name]
+
+    def _read_from_zip(self, name):
         try:
             return self.zf.read(name)
         except KeyError:
