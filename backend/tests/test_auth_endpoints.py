@@ -148,7 +148,7 @@ def _every_login_exists(monkeypatch):
     monkeypatch.setattr(sessions, "find_session", find_session)
     monkeypatch.setattr(sessions, "touch", nothing)
     monkeypatch.setattr(sessions, "end_session", nothing)
-    monkeypatch.setattr(sessions, "end_other_sessions", nothing)
+    monkeypatch.setattr(sessions, "end_all_sessions", nothing)
 
 
 @pytest.fixture

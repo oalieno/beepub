@@ -312,14 +312,15 @@ async def refresh(
     if not raw:
         raise invalid
 
+    # (Refused, a browser keeps its cookies. They are of no use, but by the
+    # time it hears so it may have new ones: the person changed their
+    # password in another tab.)
     payload = decode_token(raw)
     if payload is None or payload.get("type") != "refresh":
-        _clear_auth_cookies(response, _cookie_secure(request))
         raise invalid
 
     user_id = payload.get("sub")
     if not user_id:
-        _clear_auth_cookies(response, _cookie_secure(request))
         raise invalid
 
     result = await db.execute(select(User).where(User.id == user_id))
@@ -330,7 +331,6 @@ async def refresh(
         else None
     )
     if session is None:
-        _clear_auth_cookies(response, _cookie_secure(request))
         raise invalid
 
     # Asking for a new access token is using the login: it now runs out a
@@ -409,15 +409,17 @@ async def update_username(
     return current_user
 
 
-@router.put("/change-password")
+@router.put("/change-password", response_model=NewLogin)
 async def change_password(
     request: Request,
+    response: Response,
     body: ChangePasswordRequest,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    """Change the password and end every login made with the old one —
-    except the one doing the changing."""
+    """Change the password and end every login made with the old one. This
+    one too, as somebody may hold a copy of its tokens: the device doing
+    the changing is given a new login in its place."""
     # Visitors share the demo account; letting one change the password
     # would lock everyone else out until the next data reset.
     if _is_demo(current_user):
@@ -437,16 +439,17 @@ async def change_password(
         raise errors.TOO_MANY_ATTEMPTS()
     if answer is passwords.Answer.WRONG:
         raise errors.WRONG_PASSWORD()
-    password_hash, kosync_key_hash = await passwords.hashes_of(db, body.new_password)
+    hashes = await passwords.hashes_of(db, body.new_password)
     if not await passwords.unchanged(db, current_user, lock="change"):
         raise errors.WRONG_PASSWORD()  # changed elsewhere meanwhile
-    current_user.password_hash = password_hash
-    current_user.kosync_key_hash = kosync_key_hash
-    await sessions.end_other_sessions(
-        db, current_user.id, keep=request.state.session_id
+    await passwords.replace(
+        db, current_user, hashes, revoke_api_tokens=body.revoke_api_tokens
+    )
+    session = await sessions.open_session(
+        db, current_user.id, request.headers.get("User-Agent")
     )
     await db.commit()
-    return {"ok": True}
+    return _start_login(request, response, current_user, session)
 
 
 @router.get("/me", response_model=UserOut)

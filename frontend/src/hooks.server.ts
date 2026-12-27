@@ -99,9 +99,11 @@ const authHandle: Handle = async ({ event, resolve }) => {
       headers: { Authorization: `Bearer ${bearer}` },
     });
 
+  // The browser's cookies are left as they are. They open nothing, but by
+  // the time this answer arrives they may not be the ones it was asked
+  // with: whoever changes their password in one tab is given new ones for
+  // all, and a page another tab was loading must not take them away.
   const signedOut = () => {
-    event.cookies.delete("token", { path: "/" });
-    event.cookies.delete("refresh_token", { path: REFRESH_COOKIE_PATH });
     event.cookies.delete("refresh_token", { path: LEGACY_REFRESH_COOKIE_PATH });
     event.locals.token = null;
   };

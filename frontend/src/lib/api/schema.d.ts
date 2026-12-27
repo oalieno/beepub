@@ -450,8 +450,9 @@ export interface paths {
         get?: never;
         /**
          * Change Password
-         * @description Change the password and end every login made with the old one —
-         *     except the one doing the changing.
+         * @description Change the password and end every login made with the old one. This
+         *     one too, as somebody may hold a copy of its tokens: the device doing
+         *     the changing is given a new login in its place.
          */
         put: operations["change_password_api_auth_change_password_put"];
         post?: never;
@@ -3323,6 +3324,11 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+            /**
+             * Revoke Api Tokens
+             * @default true
+             */
+            revoke_api_tokens: boolean;
         };
         /** CompanionConversationOut */
         CompanionConversationOut: {
@@ -4102,6 +4108,19 @@ export interface components {
         MetadataSourcesOut: {
             /** Sources */
             sources: components["schemas"]["MetadataSourceOut"][];
+        };
+        /**
+         * NewLogin
+         * @description What the device that has just signed in keeps. A browser has the
+         *     same in its cookies.
+         */
+        NewLogin: {
+            /** Access Token */
+            access_token: string;
+            /** Device Token */
+            device_token: string;
+            /** Refresh Token */
+            refresh_token: string;
         };
         /** NotesUpdate */
         NotesUpdate: {
@@ -5740,7 +5759,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["NewLogin"];
                 };
             };
             /** @description Validation Error */

@@ -24,7 +24,7 @@ from app.schemas.user import (
     UserUpdatePermissions,
     UserUpdateRole,
 )
-from app.services import passwords, sessions
+from app.services import passwords
 from app.services.calibre import (
     _count_calibre_books,
     copy_in_progress,
@@ -135,10 +135,9 @@ async def reset_user_password(
     user = result.scalar_one_or_none()
     if not user:
         raise errors.USER_NOT_FOUND()
-    user.password_hash, user.kosync_key_hash = hashes
-    # A reset is what an admin does for a lost or stolen password: the
-    # logins made with the old one end with it.
-    await sessions.end_other_sessions(db, user.id)
+    # A reset is what an admin does for a lost or stolen password: whatever
+    # was opened with the old one ends with it.
+    await passwords.replace(db, user, hashes, revoke_api_tokens=True)
     await db.commit()
     return {"ok": True}
 

@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -65,8 +65,13 @@ async def touch(db: AsyncSession, session: UserSession, *, force: bool = False) 
     now = datetime.now(UTC)
     if not force and now - session.last_used_at < _TOUCH_EVERY:
         return
-    session.last_used_at = now
-    session.expires_at = now + _idle_period()
+    # (By id, not through the object: the login may have been ended since
+    # it was read, and then there is nothing to write.)
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.id == session.id)
+        .values(last_used_at=now, expires_at=now + _idle_period())
+    )
     await db.commit()
 
 
@@ -82,14 +87,6 @@ async def end_session(db: AsyncSession, session_id: str | None) -> uuid.UUID | N
     )
 
 
-async def end_other_sessions(
-    db: AsyncSession, user_id: uuid.UUID, keep: str | None = None
-) -> None:
-    """End every login of this user except `keep` (the caller commits)."""
-    stmt = delete(UserSession).where(UserSession.user_id == user_id)
-    if keep:
-        try:
-            stmt = stmt.where(UserSession.id != uuid.UUID(str(keep)))
-        except ValueError:
-            pass
-    await db.execute(stmt)
+async def end_all_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """End every login of this user (the caller commits)."""
+    await db.execute(delete(UserSession).where(UserSession.user_id == user_id))

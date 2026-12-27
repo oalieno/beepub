@@ -51,6 +51,9 @@ can see, and its own reading progress and highlights. It cannot be used to sign 
 to the web interface or OPDS. When you no longer need a token, revoke it under
 **Profile → API Tokens**. It stops working at once.
 
+When you change your password, BeePub offers to revoke your tokens as well. When
+an admin resets it, all of them are revoked. An assistant then needs a new token.
+
 The text, highlights and notes an assistant reads are sent to the company that
 provides it, under that company's terms.
 

@@ -435,11 +435,12 @@
   <Dialog.Content class="sm:max-w-md bg-popover">
     <Dialog.Header>
       <Dialog.Title>{m.admin_user_reset_title()}</Dialog.Title>
-      <Dialog.Description
-        >{m.admin_user_reset_desc({
-          username: user?.username ?? "",
-        })}</Dialog.Description
-      >
+      <Dialog.Description class="space-y-2">
+        <span class="block">
+          {m.admin_user_reset_desc({ username: user?.username ?? "" })}
+        </span>
+        <span class="block">{m.admin_user_reset_effects()}</span>
+      </Dialog.Description>
     </Dialog.Header>
     <form
       onsubmit={(e) => {

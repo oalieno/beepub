@@ -71,6 +71,12 @@ A book is not matched when:
   download it again
 - **Document matching method** in KOReader is set to the file name
 
+## After changing your password
+
+When you change your BeePub password, or an admin resets it, enter the new one in
+the e-reader too, for both the OPDS catalog and progress sync. The old password
+stops working at once.
+
 ## Import books from other catalogs
 
 A BeePub server can also connect to other OPDS catalogs, such as calibre-web, and

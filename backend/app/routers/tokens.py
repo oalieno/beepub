@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
 from app.database import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, not_signed_in
 from app.models.api_token import ApiToken
 from app.models.user import User
 from app.schemas.api_token import (
@@ -28,6 +28,7 @@ from app.schemas.api_token import (
     ApiTokenOut,
     ApiTokenVerifyOut,
 )
+from app.services import sessions
 
 router = APIRouter(prefix="/api/tokens", tags=["tokens"])
 
@@ -110,10 +111,21 @@ async def list_tokens(
 
 @router.post("", response_model=ApiTokenCreated, status_code=status.HTTP_201_CREATED)
 async def create_token(
+    request: Request,
     body: ApiTokenCreate,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    # A change of password ends this login and may revoke the tokens. If
+    # one is under way, a token made now must not be left over from before
+    # it: wait for it, and see whether the login is still there. (It waits
+    # for this one too: services/passwords.py `unchanged`.)
+    await db.execute(
+        select(User.id).where(User.id == current_user.id).with_for_update(read=True)
+    )
+    session_id = request.state.session_id
+    if await sessions.find_session(db, session_id, str(current_user.id)) is None:
+        raise not_signed_in()
     name = body.name.strip()
     # Names are how users tell tokens apart when revoking — duplicates
     # would make that a guessing game.
@@ -133,8 +145,8 @@ async def create_token(
         token_prefix=token[:12],
     )
     db.add(row)
+    # (Not read back: it may be gone already, see above.)
     await db.commit()
-    await db.refresh(row)
     # The plaintext leaves the server exactly once, right here.
     return ApiTokenCreated(
         id=row.id,

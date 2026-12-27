@@ -26,6 +26,9 @@ class TokenResponse(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str = Field(min_length=8)
+    # The account's API tokens (for MCP) stop working too, unless told not
+    # to: whoever had the old password may have made one.
+    revoke_api_tokens: bool = True
 
 
 class UpdateUsernameRequest(BaseModel):

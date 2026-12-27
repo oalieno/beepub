@@ -12,9 +12,16 @@
   import { toastStore } from "#lib/stores/toast.ts";
   import * as m from "#lib/paraglide/messages.js";
 
+  let {
+    tokens = $bindable(),
+    load,
+  }: {
+    /** Null until they have been asked for. */
+    tokens: ApiToken[] | null;
+    load: () => Promise<void>;
+  } = $props();
+
   let expanded = $state(false);
-  let loaded = $state(false);
-  let tokens = $state<ApiToken[]>([]);
   let newName = $state("");
   let creating = $state(false);
   // Shown once, in a modal right after creation — never retrievable
@@ -51,18 +58,14 @@
     other: m.profile_api_token_other_hint,
   };
 
-  async function load() {
+  async function toggle() {
+    expanded = !expanded;
+    if (!expanded || tokens) return;
     try {
-      tokens = await tokensApi.list();
-      loaded = true;
+      await load();
     } catch (e) {
       toastStore.error((e as Error).message);
     }
-  }
-
-  function toggle() {
-    expanded = !expanded;
-    if (expanded && !loaded) load();
   }
 
   async function create() {
@@ -76,7 +79,7 @@
       connectTab = "claude";
       showTokenDialog = true;
       newName = "";
-      tokens = [created, ...tokens];
+      tokens = [created, ...(tokens ?? [])];
     } catch (e) {
       toastStore.error((e as Error).message);
     } finally {
@@ -104,7 +107,7 @@
       return;
     try {
       await tokensApi.revoke(token.id);
-      tokens = tokens.filter((t) => t.id !== token.id);
+      tokens = tokens?.filter((t) => t.id !== token.id) ?? null;
     } catch (e) {
       toastStore.error((e as Error).message);
     }
@@ -152,11 +155,11 @@
       </Button>
     </form>
 
-    {#if loaded && tokens.length === 0}
+    {#if tokens?.length === 0}
       <p class="text-xs text-muted-foreground text-center py-1">
         {m.profile_api_token_empty()}
       </p>
-    {:else if tokens.length > 0}
+    {:else if tokens}
       <ul class="space-y-2">
         {#each tokens as token (token.id)}
           <li

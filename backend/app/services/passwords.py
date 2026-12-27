@@ -26,13 +26,15 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
 from app.config import settings
+from app.models.api_token import ApiToken
 from app.models.user import User
 from app.schemas.auth import MAX_USERNAME_LENGTH
+from app.services import sessions
 from app.services.auth import (
     derive_kosync_key_hash,
     hash_password,
@@ -291,3 +293,15 @@ async def hashes_of(db: AsyncSession, password: str) -> tuple[str, str]:
 async def kosync_key_hash_of(db: AsyncSession, password: str) -> str:
     await db.commit()
     return await _in_a_thread(derive_kosync_key_hash, password)
+
+
+async def replace(
+    db: AsyncSession, user: User, hashes: tuple[str, str], *, revoke_api_tokens: bool
+) -> None:
+    """Give the account a new password and end what the old one opened:
+    every login and, if asked, every API token. The caller has the account
+    locked (``unchanged``), and commits."""
+    user.password_hash, user.kosync_key_hash = hashes
+    await sessions.end_all_sessions(db, user.id)
+    if revoke_api_tokens:
+        await db.execute(delete(ApiToken).where(ApiToken.user_id == user.id))

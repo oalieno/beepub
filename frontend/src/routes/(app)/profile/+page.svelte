@@ -4,8 +4,9 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { authApi } from "#lib/api/auth.ts";
   import { get } from "#lib/api/client.ts";
+  import { tokensApi } from "#lib/api/tokens.ts";
   import { toastStore } from "#lib/stores/toast.ts";
-  import { UserRole } from "#lib/types.ts";
+  import { UserRole, type ApiToken } from "#lib/types.ts";
   import {
     BookOpen,
     Highlighter,
@@ -20,6 +21,7 @@
     EyeOff,
   } from "@lucide/svelte";
   import * as Avatar from "#lib/components/ui/avatar/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -58,6 +60,27 @@
   let showNewPw = $state(false);
   let passwordError = $state("");
 
+  // Null until asked for: by the section that lists them, or by the form
+  // that offers to revoke them.
+  let apiTokens = $state<ApiToken[] | null>(null);
+  let revokeApiTokens = $state(true);
+
+  async function loadApiTokens() {
+    apiTokens = await tokensApi.list();
+  }
+
+  async function toggleChangePassword() {
+    showChangePassword = !showChangePassword;
+    passwordError = "";
+    revokeApiTokens = true;
+    if (!showChangePassword) return;
+    try {
+      await loadApiTokens();
+    } catch (e) {
+      passwordError = (e as Error).message;
+    }
+  }
+
   async function logout() {
     await authStore.logout();
     goto("/login");
@@ -75,8 +98,15 @@
     }
     changingPassword = true;
     try {
-      await authApi.changePassword(currentPassword, newPassword);
+      await authStore.changePassword(
+        $authStore.user?.username ?? "",
+        currentPassword,
+        newPassword,
+        { revokeApiTokens },
+      );
       toastStore.success(m.profile_password_changed());
+      // (Asked again, rather than taken as done.)
+      if (apiTokens?.length) void loadApiTokens().catch(() => {});
       showChangePassword = false;
       currentPassword = "";
       newPassword = "";
@@ -250,10 +280,7 @@
       <!-- Change Password -->
       <button
         class="flex items-center gap-3 px-4 py-3.5 w-full text-left hover:bg-secondary/50 transition-colors"
-        onclick={() => {
-          showChangePassword = !showChangePassword;
-          passwordError = "";
-        }}
+        onclick={toggleChangePassword}
       >
         <KeyRound size={20} class="text-muted-foreground shrink-0" />
         <span class="text-sm font-medium flex-1"
@@ -274,6 +301,9 @@
           }}
           class="px-4 py-4 space-y-3"
         >
+          <p class="text-xs text-muted-foreground">
+            {m.profile_change_password_hint()}
+          </p>
           <div class="space-y-1.5">
             <Label for="current-pw" class="text-sm"
               >{m.profile_current_password()}</Label
@@ -342,12 +372,37 @@
               required
             />
           </div>
+          {#if apiTokens?.length}
+            <div class="flex items-start gap-2.5 py-1">
+              <Checkbox
+                id="revoke-api-tokens"
+                bind:checked={revokeApiTokens}
+                aria-describedby="revoke-api-tokens-hint"
+                class="mt-0.5 bg-card"
+              />
+              <div class="space-y-1">
+                <Label for="revoke-api-tokens" class="text-sm">
+                  {apiTokens.length === 1
+                    ? m.profile_password_revoke_token_one()
+                    : m.profile_password_revoke_tokens({
+                        count: apiTokens.length,
+                      })}
+                </Label>
+                <p
+                  id="revoke-api-tokens-hint"
+                  class="text-xs text-muted-foreground"
+                >
+                  {m.profile_password_revoke_tokens_hint()}
+                </p>
+              </div>
+            </div>
+          {/if}
           {#if passwordError}
             <p class="text-sm text-red-600">{passwordError}</p>
           {/if}
           <Button
             type="submit"
-            disabled={changingPassword}
+            disabled={changingPassword || apiTokens === null}
             class="rounded-xl text-sm"
           >
             {changingPassword
@@ -362,7 +417,7 @@
         <div class="w-4/5 h-px bg-border" style="transform: scaleY(0.5);"></div>
       </div>
 
-      <ApiTokensSection />
+      <ApiTokensSection bind:tokens={apiTokens} load={loadApiTokens} />
     {/if}
   </div>
 

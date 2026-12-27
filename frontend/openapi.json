@@ -2336,6 +2336,11 @@
             "minLength": 8,
             "title": "New Password",
             "type": "string"
+          },
+          "revoke_api_tokens": {
+            "default": true,
+            "title": "Revoke Api Tokens",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4500,6 +4505,30 @@
           "sources"
         ],
         "title": "MetadataSourcesOut",
+        "type": "object"
+      },
+      "NewLogin": {
+        "description": "What the device that has just signed in keeps. A browser has the\nsame in its cookies.",
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "device_token": {
+            "title": "Device Token",
+            "type": "string"
+          },
+          "refresh_token": {
+            "title": "Refresh Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "device_token"
+        ],
+        "title": "NewLogin",
         "type": "object"
       },
       "NotesUpdate": {
@@ -8344,7 +8373,7 @@
     },
     "/api/auth/change-password": {
       "put": {
-        "description": "Change the password and end every login made with the old one —\nexcept the one doing the changing.",
+        "description": "Change the password and end every login made with the old one. This\none too, as somebody may hold a copy of its tokens: the device doing\nthe changing is given a new login in its place.",
         "operationId": "change_password_api_auth_change_password_put",
         "parameters": [
           {
@@ -8378,7 +8407,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/NewLogin"
+                }
               }
             },
             "description": "Successful Response"

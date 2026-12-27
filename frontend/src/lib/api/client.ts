@@ -149,6 +149,39 @@ export async function refreshAccessToken(): Promise<boolean> {
   return refreshInFlight;
 }
 
+const CHANGE_PASSWORD = "/auth/change-password";
+
+/** Changing the password ends every login, this one included, and its
+ *  answer brings a new one. What else is asked at that moment is refused
+ *  before the new one is here: it waits for it, and is asked again. */
+let newLogin: Promise<boolean> | null = null;
+
+/** Change the password and keep the new login (`run`). */
+export async function replacingLogin(run: () => Promise<void>): Promise<void> {
+  const replaced = run();
+  const settled = replaced.then(
+    () => true,
+    () => false,
+  );
+  newLogin = settled;
+  try {
+    await replaced;
+  } finally {
+    if (newLogin === settled) newLogin = null;
+  }
+}
+
+/** The server refused the login: whether there is a fresh one to ask
+ *  again with. */
+async function hasFreshLogin(path: string): Promise<boolean> {
+  // (The change itself has nothing to wait for.)
+  const replaced = async () =>
+    path !== CHANGE_PASSWORD && ((await newLogin) ?? false);
+  return (
+    (await replaced()) || (await refreshAccessToken()) || (await replaced())
+  );
+}
+
 async function doFetch(
   method: string,
   path: string,
@@ -210,7 +243,7 @@ async function send(
     path.startsWith("/auth/refresh") ||
     path.startsWith("/auth/logout");
   if (res.status === 401 && !isAuthEndpoint && typeof window !== "undefined") {
-    if (await refreshAccessToken()) {
+    if (await hasFreshLogin(path)) {
       res = await doFetch(method, path, bodyContent, baseHeaders, signal);
     }
   }

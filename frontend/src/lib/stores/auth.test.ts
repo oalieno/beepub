@@ -213,12 +213,72 @@ describe("signing in and out of the app", () => {
   });
 });
 
+describe("changing the password", () => {
+  const change = (options = { revokeApiTokens: true }) =>
+    authStore.changePassword("reader", "old", "new", options);
+
+  it("goes on with the login it is given", async () => {
+    answer = () => json(given("2"));
+    await change();
+    expect(tokens.accessToken()).toBe("access-2");
+    expect(tokens.refreshToken()).toBe("refresh-2");
+  });
+
+  it("keeps the login when the password was refused", async () => {
+    answer = () => json({ detail: "wrong" }, 400);
+    await expect(change()).rejects.toThrow();
+    expect(tokens.accessToken()).toBe("access-1");
+  });
+
+  it("keeps the login with a server that gives no new one", async () => {
+    answer = () => json({ ok: true });
+    await change();
+    expect(tokens.accessToken()).toBe("access-1");
+  });
+
+  it("has what is refused meanwhile asked again, not signed out", async () => {
+    let done: (r: Response) => void = () => {};
+    answer = (r) => {
+      if (r.url.endsWith("/auth/change-password"))
+        return new Promise((resolve) => (done = resolve));
+      return r.headers.Authorization === "Bearer access-2"
+        ? json({ fine: true })
+        : refused();
+    };
+    const changing = change();
+    // The server has ended the old login; its answer is on the way.
+    const asked = client.get("/libraries");
+    await settled();
+    done(json(given("2")));
+    await changing;
+    expect(await asked).toEqual({ fine: true });
+    expect(location.href).toBe("/profile");
+    expect(sent.filter((r) => r.url.endsWith("/auth/refresh"))).toEqual([]);
+  });
+
+  it("renews its own access token first when that has run out", async () => {
+    answer = (r) => {
+      if (r.url.endsWith("/auth/refresh"))
+        return json({ access_token: "access-1b" });
+      return r.headers.Authorization === "Bearer access-1b"
+        ? json(given("2"))
+        : refused();
+    };
+    await change();
+    expect(tokens.accessToken()).toBe("access-2");
+  });
+});
+
 it("a browser keeps no token of its own", async () => {
   native = false;
   kept.clear();
   working.clear();
   answer = () => json({ ...user, ...given("3") });
   await authStore.signIn("reader", "password");
+  answer = () => json(given("4"));
+  await authStore.changePassword("reader", "old", "new", {
+    revokeApiTokens: false,
+  });
   answer = () => json({ ok: true });
   await authStore.logout();
   expect(working.size + kept.size).toBe(0);

@@ -1,5 +1,5 @@
 import { get, post, put } from "./client";
-import type { LoginResponse, UserOut } from "#lib/types.ts";
+import type { LoginResponse, NewLogin, UserOut } from "#lib/types.ts";
 
 export const authApi = {
   register: (body: { username: string; password: string }) =>
@@ -25,12 +25,14 @@ export const authApi = {
       demo: { username: string; password: string } | null;
     }>,
 
-  /** Changes the password, which ends every login but this one. */
-  changePassword: (currentPassword: string, newPassword: string) =>
-    put("/auth/change-password", {
-      current_password: currentPassword,
-      new_password: newPassword,
-    }),
+  /** Changes the password, which ends every login, and answers with a new
+   *  one for this device (`authStore.changePassword` keeps it). A server
+   *  from before this answers without, and has left this one as it was. */
+  changePassword: (body: {
+    current_password: string;
+    new_password: string;
+    revoke_api_tokens: boolean;
+  }) => put("/auth/change-password", body) as Promise<Partial<NewLogin>>,
 
   updateUsername: (newUsername: string) =>
     put("/auth/username", { new_username: newUsername }) as Promise<UserOut>,

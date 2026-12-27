@@ -2,7 +2,7 @@ import { writable } from "svelte/store";
 import { refreshAll } from "$app/navigation";
 import { isNative } from "#lib/platform.ts";
 import { authApi } from "#lib/api/auth.ts";
-import { apiBase, setServerUrl } from "#lib/api/client.ts";
+import { apiBase, replacingLogin, setServerUrl } from "#lib/api/client.ts";
 import { getServerUrl, serverOf } from "#lib/auth/connection.ts";
 import {
   clearLogin,
@@ -124,6 +124,24 @@ function createAuthStore() {
       set({ user });
       void cacheUser(user);
       return user;
+    },
+    /** Ends every login of this account and gives this device a new one,
+     *  which it goes on with. */
+    changePassword: async (
+      username: string,
+      current: string,
+      next: string,
+      options: { revokeApiTokens: boolean },
+    ): Promise<void> => {
+      const server = serverOf(getServerUrl());
+      await replacingLogin(async () => {
+        const given = await authApi.changePassword({
+          current_password: current,
+          new_password: next,
+          revoke_api_tokens: options.revokeApiTokens,
+        });
+        await keepLogin(server, username, given);
+      });
     },
     /** Use this server from now on (the app). A login stays with the
      *  server it is for: at another one, the app is signed out of it. */
