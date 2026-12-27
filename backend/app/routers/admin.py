@@ -660,14 +660,14 @@ async def list_ai_models(
 async def _fetch_provider_models(
     provider: str, api_key: str | None, base_url: str | None
 ) -> list[dict[str, str]]:
-    import httpx
+    from app.services.llm import ai_client
 
     models: list[dict[str, str]] = []
 
     if provider == "gemini":
         if not api_key:
             raise errors.GEMINI_NOT_CONFIGURED()
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with ai_client(timeout=30.0) as client:
             resp = await client.get(
                 "https://generativelanguage.googleapis.com/v1beta/models",
                 headers={"x-goog-api-key": api_key},
@@ -685,7 +685,7 @@ async def _fetch_provider_models(
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with ai_client(timeout=30.0) as client:
             resp = await client.get(f"{base_url.rstrip('/')}/models", headers=headers)
             resp.raise_for_status()
             for m in resp.json().get("data", []):

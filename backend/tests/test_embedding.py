@@ -98,9 +98,7 @@ class TestEmbedTexts:
         )
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             result, usage = await embed_texts(
                 ["hello world"],
                 api_url="http://localhost:1234/v1",
@@ -132,9 +130,7 @@ class TestEmbedTexts:
         )
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             result, usage = await embed_texts(
                 ["text one", "text two", "text three"],
                 api_url="http://localhost:1234/v1",
@@ -159,9 +155,7 @@ class TestEmbedTexts:
         mock_post = AsyncMock(return_value=_fake_openai_response([[1.0, 0.0]]))
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             await embed_texts(
                 ["test"],
                 api_url="http://localhost:1234/v1",
@@ -177,9 +171,7 @@ class TestEmbedTexts:
         mock_post = AsyncMock(return_value=_fake_openai_response([[1.0, 0.0]]))
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             await embed_texts(
                 ["test"],
                 api_url="http://localhost:1234/v1",
@@ -197,9 +189,7 @@ class TestEmbedTexts:
         mock_post = AsyncMock(return_value=mock_resp)
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             with pytest.raises(Exception, match="HTTP 500"):
                 await embed_texts(
                     ["fail"],
@@ -212,9 +202,7 @@ class TestEmbedTexts:
         mock_post = AsyncMock(return_value=_fake_openai_response([[1.0, 0.0]]))
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             await embed_texts(
                 ["test"],
                 api_url="http://localhost:1234/v1",
@@ -230,9 +218,7 @@ class TestEmbedTexts:
         mock_post = AsyncMock(return_value=_fake_openai_response([[1.0, 0.0]]))
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             await embed_texts(
                 ["test"],
                 api_url="http://localhost:1234/v1",
@@ -257,9 +243,7 @@ class TestEmbedTexts:
         mock_post = AsyncMock(return_value=resp)
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             result, _ = await embed_texts(
                 ["first", "second"],
                 api_url="http://localhost:1234/v1",
@@ -286,9 +270,7 @@ class TestEmbedText:
         )
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             result, usage = await embed_text(
                 "single text",
                 api_url="http://localhost:1234/v1",
@@ -309,9 +291,7 @@ class TestEmbedText:
         )
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             await embed_text(
                 "x",
                 api_url="http://localhost:1234/v1",
@@ -329,9 +309,7 @@ class TestEmbedText:
         )
         mock_client = _make_mock_client(mock_post)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             await embed_text(
                 "x",
                 api_url="http://localhost:1234/v1",

@@ -2,10 +2,9 @@ import base64
 import io
 import logging
 
-import httpx
 from PIL import Image
 
-from app.services.llm import TokenUsage
+from app.services.llm import TokenUsage, ai_client
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +159,7 @@ async def generate_illustration(
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    async with ai_client() as client:
         resp = await client.post(
             url,
             headers={"x-goog-api-key": api_key},

@@ -8,6 +8,19 @@ from typing import Protocol
 
 import httpx
 
+from app import outbound
+
+# An embedding batch or a picture is a few MB; a slow model at home may write
+# for many minutes.
+AI_MAX_BYTES = 32 * 1024 * 1024
+AI_SECONDS = 30 * 60
+
+
+def ai_client(timeout: float = 120.0) -> httpx.AsyncClient:
+    """A client for an AI provider. Its address is the admin's, and may well
+    be on the home network: only the answer has limits."""
+    return outbound.Client(max_bytes=AI_MAX_BYTES, seconds=AI_SECONDS, timeout=timeout)
+
 
 @dataclass
 class ChatMessage:
@@ -103,7 +116,7 @@ class GeminiProvider:
     async def generate(self, prompt: str, *, system: str | None = None) -> LLMResponse:
         url = f"{self._base_url}/models/{self._model}:generateContent"
         body = self._build_body(prompt, system)
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with ai_client() as client:
             resp = await client.post(
                 url,
                 headers={"x-goog-api-key": self._api_key},
@@ -127,7 +140,7 @@ class GeminiProvider:
     ) -> LLMResponse:
         url = f"{self._base_url}/models/{self._model}:generateContent"
         body = self._build_chat_body(messages, system)
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with ai_client() as client:
             resp = await client.post(
                 url,
                 headers={"x-goog-api-key": self._api_key},
@@ -159,7 +172,7 @@ class GeminiProvider:
         yielded = False
         for attempt in range(len(self._RETRY_DELAYS) + 1):
             try:
-                async with httpx.AsyncClient(timeout=120.0) as client:
+                async with ai_client() as client:
                     async with client.stream(
                         "POST",
                         url,
@@ -237,7 +250,7 @@ class OpenAICompatibleProvider:
     async def generate(self, prompt: str, *, system: str | None = None) -> LLMResponse:
         url = f"{self._base_url}/chat/completions"
         body = {"model": self._model, "messages": self._build_messages(prompt, system)}
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with ai_client() as client:
             resp = await client.post(url, headers=self._build_headers(), json=body)
             resp.raise_for_status()
             data = resp.json()
@@ -264,7 +277,7 @@ class OpenAICompatibleProvider:
             "model": self._model,
             "messages": self._build_chat_messages(messages, system),
         }
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with ai_client() as client:
             resp = await client.post(url, headers=self._build_headers(), json=body)
             resp.raise_for_status()
             data = resp.json()
@@ -293,7 +306,7 @@ class OpenAICompatibleProvider:
     async def _stream_openai(
         self, url: str, body: dict, llm_stream: LLMStream
     ) -> AsyncIterator[str]:
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with ai_client() as client:
             async with client.stream(
                 "POST", url, headers=self._build_headers(), json=body
             ) as resp:

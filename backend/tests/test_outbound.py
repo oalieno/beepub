@@ -9,7 +9,7 @@ import pytest
 from app import outbound
 from app.outbound import Allowlist, EntryError, Place, Reason, normal_entry, place_of
 from app.plugins.metadata.base import MetadataPlugin, RateLimitError
-from app.services import storage
+from app.services import llm, storage
 from tests.internet import (
     PUBLIC,
     PUBLIC_2,
@@ -614,3 +614,31 @@ async def test_a_cover_is_fetched_this_way(internet, authority, monkeypatch, tmp
     assert "192.168.1.1" not in internet.reached
     for path, host in (("lan", "router.lan"), ("plain", "images.example")):
         assert await fetch(path, Allowlist.parse(host))
+
+
+async def test_an_ai_provider_may_be_at_home_but_has_limits(internet, monkeypatch):
+    internet.names["ollama.lan"] = ["192.168.1.20"]
+    monkeypatch.setattr(llm, "AI_MAX_BYTES", MB)
+
+    def answer(request):
+        if "bomb" in request.path:
+            return reply(packed(64 * MB), Content_Encoding="gzip")
+        return reply(
+            b'{"choices": [{"message": {"content": "Hello"}}]}', "application/json"
+        )
+
+    await internet.serve("192.168.1.20", answer, port=11434)
+    provider = llm.OpenAICompatibleProvider("", "m", "http://ollama.lan:11434/v1")
+    assert (await provider.generate("Hi")).text == "Hello"
+    bomb = llm.OpenAICompatibleProvider("", "m", "http://ollama.lan:11434/bomb")
+    with pytest.raises(outbound.AnswerTooLarge):
+        await bomb.generate("Hi")
+
+
+async def test_an_ai_provider_is_reached_through_the_environments_proxy(
+    internet, monkeypatch
+):
+    monkeypatch.setenv("HTTP_PROXY", "http://10.0.0.9:3128")
+    await internet.serve("10.0.0.9", reply(b"by proxy"), port=3128)
+    async with llm.ai_client() as client:
+        assert (await client.get("http://ai.example/")).text == "by proxy"

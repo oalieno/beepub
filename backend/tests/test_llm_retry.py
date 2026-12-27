@@ -30,7 +30,7 @@ def _patch_client(responses: list[httpx.Response]):
     def factory(**_kw):
         return real_client(transport=httpx.MockTransport(handler))
 
-    return patch("app.services.llm.httpx.AsyncClient", side_effect=factory), calls
+    return patch("app.services.llm.ai_client", side_effect=factory), calls
 
 
 def _sse_ok(text: str) -> httpx.Response:

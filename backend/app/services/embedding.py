@@ -5,9 +5,7 @@ from __future__ import annotations
 import logging
 import math
 
-import httpx
-
-from app.services.llm import TokenUsage
+from app.services.llm import TokenUsage, ai_client
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +50,7 @@ async def embed_texts(
     if prompt:
         body["prompt"] = prompt
 
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    async with ai_client() as client:
         resp = await client.post(url, headers=headers, json=body)
         resp.raise_for_status()
         data = resp.json()

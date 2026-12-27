@@ -89,7 +89,7 @@ class TestGeminiProviderUsage:
         mock_client.__aenter__ = AsyncMock(return_value=mock_client)
         mock_client.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.services.llm.httpx.AsyncClient", return_value=mock_client):
+        with patch("app.services.llm.ai_client", return_value=mock_client):
             provider = GeminiProvider(api_key="test-key", model="gemini-2.0-flash")
             result = await provider.generate("test prompt")
 
@@ -108,7 +108,7 @@ class TestGeminiProviderUsage:
         mock_client.__aenter__ = AsyncMock(return_value=mock_client)
         mock_client.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.services.llm.httpx.AsyncClient", return_value=mock_client):
+        with patch("app.services.llm.ai_client", return_value=mock_client):
             provider = GeminiProvider(api_key="test-key", model="gemini-2.0-flash")
             result = await provider.generate("test prompt")
 
@@ -132,7 +132,7 @@ class TestGeminiProviderUsage:
         mock_client.__aenter__ = AsyncMock(return_value=mock_client)
         mock_client.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.services.llm.httpx.AsyncClient", return_value=mock_client):
+        with patch("app.services.llm.ai_client", return_value=mock_client):
             from app.services.llm import ChatMessage
 
             provider = GeminiProvider(api_key="test-key", model="gemini-2.0-flash")
@@ -173,7 +173,7 @@ class TestOpenAIProviderUsage:
         mock_client.__aenter__ = AsyncMock(return_value=mock_client)
         mock_client.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.services.llm.httpx.AsyncClient", return_value=mock_client):
+        with patch("app.services.llm.ai_client", return_value=mock_client):
             provider = OpenAICompatibleProvider(
                 api_key="test-key", model="gpt-4", base_url="http://localhost:11434/v1"
             )
@@ -194,7 +194,7 @@ class TestOpenAIProviderUsage:
         mock_client.__aenter__ = AsyncMock(return_value=mock_client)
         mock_client.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.services.llm.httpx.AsyncClient", return_value=mock_client):
+        with patch("app.services.llm.ai_client", return_value=mock_client):
             provider = OpenAICompatibleProvider(api_key="test-key", model="gpt-4")
             result = await provider.generate("test prompt")
 
@@ -225,9 +225,7 @@ class TestEmbeddingUsage:
         mock_client.__aenter__ = AsyncMock(return_value=mock_client)
         mock_client.__aexit__ = AsyncMock(return_value=False)
 
-        with patch(
-            "app.services.embedding.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("app.services.embedding.ai_client", return_value=mock_client):
             vectors, usage = await embed_texts(
                 ["test"], api_url="http://localhost:1234/v1", model="m"
             )
