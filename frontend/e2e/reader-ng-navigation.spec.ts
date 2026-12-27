@@ -2,12 +2,14 @@ import { test, expect, type Page } from "@playwright/test";
 import { ADMIN_STATE } from "./helpers";
 import {
   NOTES_BOOK,
+  TOUCHES,
   TOUCH_BOOK,
   VERTICAL_LONG_BOOK,
   clickInSection,
   iphone,
   location,
   marks,
+  onlyInChromium,
   openBook,
   seedFixture,
   touchTap,
@@ -175,6 +177,7 @@ test.describe("phone", () => {
     page,
     context,
   }) => {
+    onlyInChromium(TOUCHES);
     const bookId = await seedFixture(page.request, NOTES_BOOK);
     await openBook(page, bookId, {}, NOTES_BOOK);
     const cdp = await context.newCDPSession(page);

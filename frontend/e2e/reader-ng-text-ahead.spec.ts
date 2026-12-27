@@ -8,9 +8,11 @@ import {
 import { ADMIN_STATE, unrouteAfterEach } from "./helpers";
 import {
   NINE_CHAPTERS_BOOK,
+  TOUCHES,
   capWeightsAtFirst,
   connection,
   iphone,
+  onlyInChromium,
   openBook,
   resetProgress,
   seedFixture,
@@ -173,6 +175,7 @@ test("the rest of the book's text comes in behind the page, one request at a tim
   page,
   context,
 }) => {
+  onlyInChromium(TOUCHES);
   const w = await wire(page);
   await open(page);
   // The prefetch reaches three sections ahead of the first page; the
@@ -374,6 +377,7 @@ test("leaving the reader ends the crawl: what it was out for is the last request
   page,
   context,
 }) => {
+  onlyInChromium(TOUCHES);
   const w = await wire(page);
   const release = w.hold("c-005");
   await open(page);

@@ -49,7 +49,19 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
 
+  # The whole suite in Chromium, and beside it, against a stack of its own,
+  # the reader's layout in WebKit: the engine of Safari and of the iOS app
+  # (frontend/playwright.webkit.config.ts says which specs).
   e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            command: test:e2e
+          - browser: webkit
+            command: test:e2e:webkit
+    name: e2e (${{ matrix.browser }})
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -67,7 +79,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         working-directory: frontend
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
         working-directory: frontend
       # CJK fonts so vertical-rl books actually fragment into pages —
       # without them the vertical pagination grid test skips itself.
@@ -82,7 +94,7 @@ jobs:
           echo "stack never became healthy" >&2
           ./frontend/e2e/stack.sh logs --tail 100
           exit 1
-      - run: pnpm test:e2e
+      - run: pnpm ${{ matrix.command }}
         working-directory: frontend
         env:
           BASE_URL: http://localhost:8091
@@ -92,7 +104,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.browser }}
           path: frontend/playwright-report/
 
   frontend:

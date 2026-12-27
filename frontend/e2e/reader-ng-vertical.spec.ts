@@ -117,8 +117,8 @@ test("vertical punctuation faces reach a book that bypasses the body font stack"
   // leading fonts (the punctuation face first) are put ahead of the
   // book's own list, which stays behind them. Same for class-declared
   // fonts. Elements that merely inherit are left untouched.
-  expect(state.pFonts).toMatch(/^"BeePub VPunct (Serif|Sans)", serif$/);
-  expect(state.kaiFonts).toMatch(/^"BeePub VPunct (Serif|Sans)"/);
+  expect(state.pFonts).toMatch(/^"?BeePub VPunct (Serif|Sans)"?, serif$/);
+  expect(state.kaiFonts).toMatch(/^"?BeePub VPunct (Serif|Sans)"?/);
   expect(state.kaiFonts).toContain("標楷體");
   expect(state.emPin).toBe("");
 

@@ -7,11 +7,13 @@ import {
 import { ADMIN_STATE } from "./helpers";
 import {
   CBZ_BOOK,
+  TOUCHES,
   TOUCH_BOOK,
   VERTICAL_MIXED_UNDECLARED_BOOK,
   iphone,
   location,
   marks,
+  onlyInChromium,
   openBook,
   openComic,
   resetProgress,
@@ -865,6 +867,7 @@ test.describe("writing direction on a phone", () => {
     page,
     context,
   }) => {
+    onlyInChromium(TOUCHES);
     const bookId = await seedFixture(page.request, HORIZONTAL_BOOK);
     await page.addInitScript(
       ([key, id]) => localStorage.setItem(`${key}:${id}`, "vertical"),
@@ -897,6 +900,7 @@ test.describe("writing direction on a phone", () => {
     page,
     context,
   }) => {
+    onlyInChromium(TOUCHES);
     const bookId = await seedFixture(page.request, VERTICAL_BOOK);
     await page.addInitScript(
       ([key, id]) => localStorage.setItem(`${key}:${id}`, "horizontal"),

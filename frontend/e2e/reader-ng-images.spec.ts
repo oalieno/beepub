@@ -2,8 +2,10 @@ import { test, expect, type Page } from "@playwright/test";
 import { ADMIN_STATE } from "./helpers";
 import {
   PLATES_BOOK,
+  TOUCHES,
   iphone,
   location,
+  onlyInChromium,
   openBook,
   seedFixture,
   touchTap,
@@ -145,6 +147,7 @@ test.describe("phone", () => {
     page,
     context,
   }) => {
+    onlyInChromium(TOUCHES);
     const bookId = await seedFixture(page.request, PLATES_BOOK);
     await openBook(page, bookId, {}, PLATES_BOOK);
     await goTo(page, 1);

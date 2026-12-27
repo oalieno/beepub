@@ -124,6 +124,19 @@ async function wheel(page: Page, notches: number) {
     })
     .toBe(true);
   await page.waitForTimeout(400);
+  // At rest: a leftward strip glides after the wheel, on a busy machine
+  // for a while yet.
+  let at = NaN;
+  await expect
+    .poll(
+      async () => {
+        const was = at;
+        at = (await strip(page)).position;
+        return at === was;
+      },
+      { intervals: [250] },
+    )
+    .toBe(true);
 }
 
 const notice = (page: Page) =>

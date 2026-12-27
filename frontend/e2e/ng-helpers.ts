@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   expect,
   devices,
+  test,
   type APIRequestContext,
   type CDPSession,
   type Page,
@@ -211,6 +212,16 @@ export const PLATES_BOOK: Fixture = {
   file: "e2e-plates-book.epub",
   title: "Copperplate Weather Journal",
   readyText: "frost ledger kept by a lighthouse cook",
+};
+
+/** A horizontal zh-TW novel, no page-progression-direction: four chapters
+ *  of text (sections 0, 2, 4, 6) with a plate that fills the page between
+ *  each two — an <img> in a box (1), an SVG <image> (3), an <img> in a
+ *  paragraph (5). */
+export const FULL_PAGE_PLATES_BOOK: Fixture = {
+  file: "e2e-full-page-plates-book.epub",
+  title: "霧燈島測繪員手札",
+  readyText: "霧冊甲章第001段",
 };
 
 /** A plain-text novel the way they come off the net: 《title》 and 作者
@@ -474,6 +485,13 @@ export async function armMenuWatcher(page: Page) {
 export function menuTimeline(page: Page): Promise<string[]> {
   return page.evaluate(() => window.__menuLog ?? []);
 }
+
+/** Leaves a test out of a run in another browser, and says why. */
+export function onlyInChromium(why: string) {
+  test.skip(test.info().project.name !== "chromium", why);
+}
+
+export const TOUCHES = "touches are put in over Chromium's DevTools protocol";
 
 export async function touchTap(
   cdp: CDPSession,
@@ -780,12 +798,20 @@ export function simulateApp(page: Page, settings: Record<string, string>) {
 /** Press the mouse at the first point and drag it through the others —
  *  real input, by CDP. (`page.mouse` cannot drag over a book: it looks for
  *  a drag-and-drop with a timer inside every frame, and in a frame without
- *  scripts no timer of its own ever fires.) */
+ *  scripts no timer of its own ever fires. In WebKit, which has no CDP, a
+ *  book's frame is one with scripts: frame-sandbox.ts.) */
 export async function mouseDrag(
   page: Page,
   [start, ...points]: { x: number; y: number }[],
   steps = 4,
 ) {
+  if (page.context().browser()?.browserType().name() !== "chromium") {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (const to of points) await page.mouse.move(to.x, to.y, { steps });
+    await page.mouse.up();
+    return;
+  }
   const cdp = await page.context().newCDPSession(page);
   const send = (type: string, x: number, y: number, held: boolean) =>
     cdp.send("Input.dispatchMouseEvent", {

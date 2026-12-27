@@ -9,12 +9,14 @@ import {
   LONG_CHAPTERS_BOOK,
   NINE_CHAPTERS_BOOK,
   NOTES_BOOK,
+  TOUCHES,
   iphone,
+  mouseDrag,
+  onlyInChromium,
   openBook,
   resetProgress,
   seedFixture,
   type Fixture,
-  mouseDrag,
 } from "./ng-helpers";
 
 /**
@@ -451,6 +453,7 @@ test("keys move a screen along the strip: down the page in a horizontal book, le
   page,
   request,
 }) => {
+  onlyInChromium("WebKit scrolls by whole pixels, rounded down");
   // How far past the start of chapter `from` the reader is. (Not the
   // strip's own position: the canvas is shifted, position and all, when
   // an earlier chapter has joined and the strip has come to rest — which
@@ -695,6 +698,7 @@ test.describe("on a phone", () => {
     request,
     context,
   }) => {
+    onlyInChromium(TOUCHES);
     const bookId = await seedFixture(request, LONG_CHAPTERS_BOOK);
     await resetProgress(request, bookId);
     await clearHighlights(request, bookId);

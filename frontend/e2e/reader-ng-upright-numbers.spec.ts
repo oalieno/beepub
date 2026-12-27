@@ -6,15 +6,17 @@ import {
 } from "@playwright/test";
 import { ADMIN_STATE } from "./helpers";
 import {
+  TOUCHES,
   iphone,
   location,
   marks,
+  mouseDrag,
+  onlyInChromium,
   openBook,
   resetProgress,
   seedFixture,
   touchTap,
   type Fixture,
-  mouseDrag,
 } from "./ng-helpers";
 
 /**
@@ -425,6 +427,7 @@ test.describe("upright numbers in a book forced vertical", () => {
   test("one- and two-digit numbers are wrapped and stand upright; longer numbers, figures and Latin stay on their side", async ({
     page,
   }) => {
+    onlyInChromium("WebKit boxes an upright number as it does any character");
     const bookId = await seedFixture(page.request, DIGITS_BOOK);
     await openIn(page, bookId, "vertical", DIGITS_BOOK);
 
@@ -839,6 +842,7 @@ test.describe("upright numbers in a book forced vertical", () => {
   test("a highlight made in Auto is painted on the same text once the book is forced vertical", async ({
     page,
   }) => {
+    onlyInChromium("WebKit boxes an upright number as it does any character");
     const bookId = await seedFixture(page.request, DIGITS_BOOK);
     await openIn(page, bookId, "auto", DIGITS_BOOK);
     // Across two runs; exactly one run; text that only touches a run.
@@ -921,6 +925,9 @@ test.describe("upright numbers in a book forced vertical", () => {
   test("a highlight made under forced vertical stores what the same selection stores in Auto, and survives the switch back", async ({
     page,
   }) => {
+    onlyInChromium(
+      "in WebKit a drag that ends on an upright number selects past it",
+    );
     const bookId = await seedFixture(page.request, DIGITS_BOOK);
     // Dragged with the mouse: containing a run, starting right after
     // one, ending right on one.
@@ -1128,6 +1135,7 @@ test.describe("upright numbers on a phone", () => {
     page,
     context,
   }) => {
+    onlyInChromium(TOUCHES);
     const bookId = await seedFixture(page.request, DIGITS_BOOK);
     await clearHighlights(page.request, bookId);
     await openIn(page, bookId, "vertical", DIGITS_BOOK);

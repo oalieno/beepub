@@ -537,6 +537,8 @@ test("switching between pages and the strip keeps the reader's place", async ({
           const l = core.lastLocation;
           const content = paginator.getContents()[0];
           if (!l?.range || content?.index !== 1 || l.size == null) return false;
+          // (The chapter is still loading: a blank document.)
+          if (!content.doc.body?.childElementCount) return false;
           const anchor = core.resolve(cfi)?.anchor?.(content.doc) as Range;
           return (l.range as Range).isPointInRange(
             anchor.startContainer,

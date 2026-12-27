@@ -27,7 +27,8 @@ const typeface = (page: Page) =>
     const doc: Document = window.__beepubReaderNG.core.getContents()[0].doc;
     await doc.fonts.ready;
     return {
-      stack: getComputedStyle(doc.body).fontFamily,
+      // (Without the quotes, which WebKit leaves out.)
+      stack: getComputedStyle(doc.body).fontFamily.replaceAll('"', ""),
       loaded: [
         ...new Set(
           [...doc.fonts]
@@ -60,7 +61,7 @@ test("a typeface is chosen in the settings, set from the app's own files, and ke
     .poll(async () => (await typeface(page)).loaded)
     .toContain("Noto Serif TC Variable");
   expect((await typeface(page)).stack).toMatch(
-    /^"BeePub VPunct Serif", "Noto Serif TC Variable"/,
+    /^BeePub VPunct Serif, Noto Serif TC Variable,/,
   );
 
   await page.getByRole("button", { name: "Reader settings" }).click();
@@ -73,14 +74,14 @@ test("a typeface is chosen in the settings, set from the app's own files, and ke
     .poll(async () => (await typeface(page)).loaded)
     .toContain("LXGW WenKai TC");
   let now = await typeface(page);
-  expect(now.stack).toMatch(/^"BeePub VPunct Serif", "LXGW WenKai TC"/);
+  expect(now.stack).toMatch(/^BeePub VPunct Serif, LXGW WenKai TC,/);
   expect(now.stored).toBe("kai");
 
   // The device's own: nothing served is named.
   await page.getByTestId("reader-font-system").click();
   await expect
     .poll(async () => (await typeface(page)).stack)
-    .toMatch(/^"BeePub VPunct Sans", "Noto Sans CJK TC"/);
+    .toMatch(/^BeePub VPunct Sans, Noto Sans CJK TC,/);
   now = await typeface(page);
   expect(now.stack).not.toMatch(/Variable|WenKai/);
   expect(now.stored).toBe("system");
@@ -111,7 +112,7 @@ test("what an older version stored is the served face of its kind", async ({
     .poll(async () => (await typeface(page)).loaded)
     .toContain("Noto Sans TC Variable");
   expect((await typeface(page)).stack).toMatch(
-    /^"BeePub VPunct Sans", "Noto Sans TC Variable"/,
+    /^BeePub VPunct Sans, Noto Sans TC Variable,/,
   );
   await page.getByRole("button", { name: "Reader settings" }).click();
   await expect(page.getByTestId("reader-font-gothic")).toHaveAttribute(
@@ -211,7 +212,7 @@ test("the chosen typeface leads the fonts a book names for itself; its code stay
     page.evaluate(() => {
       const doc: Document = window.__beepubReaderNG.core.getContents()[0].doc;
       const of = (el: Element | null) =>
-        el ? getComputedStyle(el).fontFamily : "";
+        el ? getComputedStyle(el).fontFamily.replaceAll('"', "") : "";
       return {
         plain: of(doc.getElementById("plain")),
         own: of(doc.getElementById("own")),
@@ -224,22 +225,22 @@ test("the chosen typeface leads the fonts a book names for itself; its code stay
   // The Ming first, the book's own list behind it.
   let now = await lists();
   expect(now.plain).toMatch(
-    /^"BeePub VPunct Serif", "Noto Serif TC Variable", serif$/,
+    /^BeePub VPunct Serif, Noto Serif TC Variable, serif$/,
   );
   expect(now.own).toMatch(
-    /^"BeePub VPunct Serif", "Noto Serif TC Variable", "?DFKai-SB"?, cursive$/,
+    /^BeePub VPunct Serif, Noto Serif TC Variable, DFKai-SB, cursive$/,
   );
   if (now.heading)
-    expect(now.heading).toMatch(/"Noto Serif TC Variable", sans-serif$/);
+    expect(now.heading).toMatch(/, Noto Serif TC Variable, sans-serif$/);
   // (Its own list — behind the punctuation face, as the book is vertical.)
-  expect(now.code).toMatch(/^("BeePub VPunct Serif", )?monospace$/);
+  expect(now.code).toMatch(/^(BeePub VPunct Serif, )?monospace$/);
 
   // Another is chosen: the same paragraphs follow it.
   await page.getByRole("button", { name: "Reader settings" }).click();
   await page.getByTestId("reader-font-kai").click();
   await expect
     .poll(async () => (await lists()).plain)
-    .toMatch(/^"BeePub VPunct Serif", "LXGW WenKai TC", .*serif$/);
+    .toMatch(/^BeePub VPunct Serif, LXGW WenKai TC, .*serif$/);
   await expect
     .poll(async () =>
       page.evaluate(async () => {
@@ -254,7 +255,7 @@ test("the chosen typeface leads the fonts a book names for itself; its code stay
   await page.getByTestId("reader-font-system").click();
   await expect
     .poll(async () => (await lists()).plain)
-    .toBe('"BeePub VPunct Sans", serif');
+    .toBe("BeePub VPunct Sans, serif");
 });
 
 /** How much room one character takes along the line in the chapter's own

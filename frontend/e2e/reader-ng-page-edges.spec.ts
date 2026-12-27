@@ -28,6 +28,10 @@ const EDGES_BOOK: Fixture = {
   readyText: "",
 };
 const [COVER, PLATE, FRAMED, HANGING, TRAILING] = [0, 1, 2, 3, 4];
+/** The cover, by its body: there is no text in it to name. (A place that
+ *  is not found is looked for again by its percentage, and the reader is
+ *  still on the way there when `openBook` goes to the first page.) */
+const START = "epubcfi(/6/2!/4)";
 
 /** As web-reader exports are made: a cover whose body is set out of the
  *  flow, `width: 100%`, the picture in a table cell; and code the book
@@ -105,7 +109,7 @@ for (const mode of ["horizontal", "vertical"] as const)
     }) => {
       await page.setViewportSize(viewport);
       const id = await seedFixture(page.request, EDGES_BOOK);
-      await resetProgress(page.request, id);
+      await resetProgress(page.request, id, START);
       await page.addInitScript(
         ([key, value]) => localStorage.setItem(key, value),
         [`reader-writing-mode:${id}`, mode],
@@ -139,7 +143,7 @@ test("a picture follows the page it is on, whatever page came before", async ({
 }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const id = await seedFixture(page.request, EDGES_BOOK);
-  await resetProgress(page.request, id);
+  await resetProgress(page.request, id, START);
   await openBook(page, id, {}, EDGES_BOOK);
   await goTo(page, COVER);
   for (const viewport of [

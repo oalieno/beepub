@@ -1,12 +1,14 @@
 import { test, expect, type CDPSession, type Page } from "@playwright/test";
 import { ADMIN_STATE } from "./helpers";
 import {
+  RAINY_POST_OFFICE_BOOK,
+  TOUCHES,
   TOUCH_BOOK,
   VERTICAL_MIXED_BOOK,
   VERTICAL_MIXED_UNDECLARED_BOOK,
-  RAINY_POST_OFFICE_BOOK,
   iphone,
   location,
+  onlyInChromium,
   openBook,
   seedFixture,
   swipe,
@@ -208,6 +210,7 @@ test("the settings sheet offers the modes and stores the choice", async ({
   page,
   context,
 }) => {
+  onlyInChromium(TOUCHES);
   const bookId = await seedFixture(page.request, TOUCH_BOOK);
   await openBook(page, bookId, { turn: "" });
   const cdp = await context.newCDPSession(page);
@@ -243,6 +246,7 @@ test("page turns follow the book's direction across a horizontal plate", async (
   page,
   context,
 }) => {
+  onlyInChromium(TOUCHES);
   const bookId = await seedFixture(page.request, VERTICAL_MIXED_BOOK);
   await openBook(page, bookId, { font: "sans" }, VERTICAL_MIXED_BOOK);
   const cdp = await context.newCDPSession(page);
@@ -280,6 +284,7 @@ test("an undeclared book infers its direction from its vertical text and keeps i
   page,
   context,
 }) => {
+  onlyInChromium(TOUCHES);
   const bookId = await seedFixture(
     page.request,
     VERTICAL_MIXED_UNDECLARED_BOOK,
@@ -310,6 +315,7 @@ test("an undeclared horizontal book with a class-gated vertical rule in its shee
   page,
   context,
 }) => {
+  onlyInChromium(TOUCHES);
   const bookId = await seedFixture(page.request, RAINY_POST_OFFICE_BOOK);
   await openBook(page, bookId, { font: "sans" }, RAINY_POST_OFFICE_BOOK);
   const cdp = await context.newCDPSession(page);
@@ -337,6 +343,7 @@ test("an undeclared book opened on its plate reads leftward from the first turn"
   page,
   context,
 }) => {
+  onlyInChromium(TOUCHES);
   const bookId = await seedFixture(
     page.request,
     VERTICAL_MIXED_UNDECLARED_BOOK,

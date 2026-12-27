@@ -43,3 +43,20 @@ BASE_URL=http://<docker-host>:8091 pnpm test:e2e
 `BASE_URL` defaults to `http://localhost:8091`. On plain-http non-localhost
 targets the config auto-adds a Chromium flag so the Secure auth cookies
 still work.
+
+## In WebKit
+
+The suite runs in Chromium. The specs about the reader's layout run in
+WebKit too — Safari's engine, and the iOS app's — with a config of their
+own, in CI as a job beside the first:
+
+```sh
+pnpm exec playwright install webkit     # first time only
+pnpm test:e2e:webkit
+```
+
+`playwright.webkit.config.ts` lists the specs. In them, a test that only
+Chromium can run begins with `onlyInChromium(why)` and is skipped: most
+put in touches, which Playwright can only do over Chromium's DevTools
+protocol. Playwright's WebKit is not Safari on a phone either: selecting
+by touch, the keyboard and the app's own shell are still for a device.

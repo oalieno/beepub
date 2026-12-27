@@ -3,6 +3,7 @@ import { ADMIN_STATE } from "./helpers";
 import {
   LONG_CHAPTERS_BOOK,
   iphone,
+  onlyInChromium,
   openBook,
   resetProgress,
   seedFixture,
@@ -177,6 +178,7 @@ test.describe("on a phone", () => {
     page,
     request,
   }) => {
+    onlyInChromium("in Playwright's WebKit a tap on a frame makes no click");
     const bookId = await seedFixture(request, LONG_CHAPTERS_BOOK);
     await resetProgress(request, bookId);
     const bar = page.getByRole("toolbar", { name: "Reading controls" });

@@ -83,12 +83,13 @@ for (const mode of ["horizontal", "vertical"] as const)
       // The window made another size: the boxes follow.
       await goTo(page, 0);
       await page.setViewportSize({ width: 700, height: 700 });
+      const box = () =>
+        page.evaluate(() => {
+          const { doc } = window.__beepubReaderNG.core.getContents()[0];
+          return doc.querySelector(".dedication").getBoundingClientRect().width;
+        });
+      await expect.poll(box).toBeLessThan(700);
       await expect.poll(async () => (await past(page)).past).toBeLessThan(1);
-      const box = await page.evaluate(() => {
-        const { doc } = window.__beepubReaderNG.core.getContents()[0];
-        return doc.querySelector(".dedication").getBoundingClientRect().width;
-      });
-      expect(box).toBeLessThan(700);
     });
 
 test("a class named after a unit keeps its name", async ({ page }) => {
