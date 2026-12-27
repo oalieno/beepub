@@ -1,7 +1,8 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { getServerUrl, setServerUrl } from "#lib/api/client.ts";
+  import { getServerUrl } from "#lib/api/client.ts";
   import { isNative } from "#lib/platform.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import { toastStore } from "#lib/stores/toast.ts";
   import * as m from "#lib/paraglide/messages.js";
   import { BookOpen, Server, LoaderCircle, ArrowLeft } from "@lucide/svelte";
@@ -47,7 +48,7 @@
       });
       // 401 is fine — means the server is reachable and responding
       if (res.ok || res.status === 401) {
-        setServerUrl(url);
+        await authStore.connectTo(url);
         toastStore.success(m.setup_connected());
         goto("/login");
         return;

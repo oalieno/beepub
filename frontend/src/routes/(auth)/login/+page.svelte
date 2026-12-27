@@ -54,11 +54,9 @@
     loading = true;
     errorMessage = "";
     try {
-      const loginResponse = await authApi.login(username, password);
-      authStore.login(loginResponse);
-      toastStore.success(
-        m.auth_welcome_back({ username: loginResponse.username }),
-      );
+      const user = await authStore.signIn(username, password);
+      if (!user) return;
+      toastStore.success(m.auth_welcome_back({ username: user.username }));
       goto("/");
     } catch (e) {
       errorMessage = (e as Error).message;
@@ -86,11 +84,9 @@
       // Don't bounce the very first user back to a login form to retype
       // the credentials they chose two seconds ago.
       try {
-        const loginResponse = await authApi.login(username, password);
-        authStore.login(loginResponse);
-        toastStore.success(
-          m.auth_welcome_back({ username: loginResponse.username }),
-        );
+        const user = await authStore.signIn(username, password);
+        if (!user) return;
+        toastStore.success(m.auth_welcome_back({ username: user.username }));
         goto("/");
         return;
       } catch {

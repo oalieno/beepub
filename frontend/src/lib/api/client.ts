@@ -1,5 +1,14 @@
 import * as m from "#lib/paraglide/messages.js";
-import { storeAccessToken } from "#lib/auth/tokens.ts";
+import {
+  getServerUrl,
+  hasServerUrl,
+  SERVER_URL_KEY,
+} from "#lib/auth/connection.ts";
+import {
+  accessToken,
+  refreshToken,
+  storeAccessToken,
+} from "#lib/auth/tokens.ts";
 import { errorMessage } from "./errors";
 import {
   getIsOnline,
@@ -7,28 +16,16 @@ import {
   reportServerUnreachable,
 } from "#lib/services/network.ts";
 
-const SERVER_URL_KEY = "serverUrl";
+export { getServerUrl, hasServerUrl };
+
 const LOCAL_MODE_KEY = "localMode";
 
-export function getServerUrl(): string {
-  if (typeof window !== "undefined") {
-    const stored = localStorage.getItem(SERVER_URL_KEY);
-    if (stored) return stored;
-  }
-  return import.meta.env.VITE_API_BASE || "";
-}
-
+/** (Not by itself: the login goes with the server. To connect to one, see
+ *  `connectTo` in `#lib/stores/auth.ts`.) */
 export function setServerUrl(url: string): void {
   localStorage.setItem(SERVER_URL_KEY, url.replace(/\/$/, ""));
   // Connecting a server always exits serverless local mode.
   localStorage.removeItem(LOCAL_MODE_KEY);
-}
-
-export function hasServerUrl(): boolean {
-  if (typeof window !== "undefined") {
-    return !!localStorage.getItem(SERVER_URL_KEY);
-  }
-  return !!(import.meta.env.VITE_API_BASE as string);
 }
 
 /** Local (serverless) mode: the user chose to use the app without a
@@ -104,7 +101,7 @@ export function getAuthHeader(): Record<string, string> {
     // Web mode relies on HttpOnly cookies; a stale Bearer token would
     // override the valid cookie (backend prioritises Bearer over cookie).
     if (!isNativePlatform()) return {};
-    const token = localStorage.getItem("token");
+    const token = accessToken();
     if (token) return { Authorization: `Bearer ${token}` };
   }
   return {};
@@ -121,8 +118,8 @@ export async function refreshAccessToken(): Promise<boolean> {
   refreshInFlight = (async () => {
     try {
       const headers: Record<string, string> = {};
+      const refresh = isNativePlatform() ? refreshToken() : null;
       if (isNativePlatform()) {
-        const refresh = localStorage.getItem("refresh_token");
         if (!refresh) return false;
         headers["X-Refresh-Token"] = refresh;
       }
@@ -132,9 +129,10 @@ export async function refreshAccessToken(): Promise<boolean> {
         credentials: "include",
       });
       if (!res.ok) return false;
-      if (isNativePlatform()) {
+      if (refresh) {
         const body = (await res.json()) as { access_token?: string };
-        if (body.access_token) await storeAccessToken(body.access_token);
+        if (body.access_token)
+          await storeAccessToken(body.access_token, refresh);
       }
       return true;
     } catch {
@@ -212,8 +210,7 @@ async function send(
     path.startsWith("/auth/refresh") ||
     path.startsWith("/auth/logout");
   if (res.status === 401 && !isAuthEndpoint && typeof window !== "undefined") {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
+    if (await refreshAccessToken()) {
       res = await doFetch(method, path, bodyContent, baseHeaders, signal);
     }
   }

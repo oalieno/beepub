@@ -5,11 +5,15 @@ export const authApi = {
   register: (body: { username: string; password: string }) =>
     post("/auth/register", body) as Promise<UserOut>,
 
-  login: (username: string, password: string) =>
+  /** (To sign in, `authStore.signIn`, which keeps the login.) */
+  login: (username: string, password: string, deviceToken: string | null) =>
     post(
       "/auth/login",
       new URLSearchParams({ username, password, grant_type: "password" }),
-      { "Content-Type": "application/x-www-form-urlencoded" },
+      {
+        "Content-Type": "application/x-www-form-urlencoded",
+        ...(deviceToken ? { "X-Device-Token": deviceToken } : {}),
+      },
     ) as Promise<LoginResponse>,
 
   me: () => get("/auth/me") as Promise<UserOut>,

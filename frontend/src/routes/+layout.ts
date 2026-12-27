@@ -19,9 +19,9 @@ export const load: LayoutLoad = async ({ data }) => {
     if (isLocalMode()) return { user: null };
     // (Before the login is looked for: the system may have cleared the
     // web view's storage since the app was last open.)
-    const { restoreTokens } = await import("#lib/auth/tokens.ts");
-    await restoreTokens();
-    const token = localStorage.getItem("token");
+    const { accessToken, restoreLogin } = await import("#lib/auth/tokens.ts");
+    await restoreLogin();
+    const token = accessToken();
     if (!token) return { user: null };
     try {
       const serverUrl = getServerUrl();
@@ -36,9 +36,7 @@ export const load: LayoutLoad = async ({ data }) => {
         // when that is refused too is the person signed out.
         const { refreshAccessToken } = await import("#lib/api/client.ts");
 
-        const fresh = (await refreshAccessToken())
-          ? localStorage.getItem("token")
-          : null;
+        const fresh = (await refreshAccessToken()) ? accessToken() : null;
 
         if (fresh) res = await me(fresh);
       }

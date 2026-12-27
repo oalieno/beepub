@@ -1,9 +1,19 @@
 import { writable } from "svelte/store";
 import { refreshAll } from "$app/navigation";
 import { isNative } from "#lib/platform.ts";
-import { apiBase } from "#lib/api/client.ts";
-import { accessToken, clearTokens, storeTokens } from "#lib/auth/tokens.ts";
-import type { LoginResponse, UserOut } from "#lib/types.ts";
+import { authApi } from "#lib/api/auth.ts";
+import { apiBase, setServerUrl } from "#lib/api/client.ts";
+import { getServerUrl, serverOf } from "#lib/auth/connection.ts";
+import {
+  clearLogin,
+  deviceToken,
+  restoreLogin,
+  storedLogin,
+  storeDeviceToken,
+  storeLogin,
+  type Login,
+} from "#lib/auth/tokens.ts";
+import type { NewLogin, UserOut } from "#lib/types.ts";
 
 const CACHED_USER_KEY = "cached-user";
 
@@ -34,6 +44,47 @@ export async function getCachedUser(): Promise<UserOut | null> {
   }
 }
 
+async function forgetCachedUser(): Promise<void> {
+  if (!isNative()) return;
+  try {
+    const { Preferences } = await import("@capacitor/preferences");
+    await Preferences.remove({ key: CACHED_USER_KEY });
+  } catch {
+    // ignore
+  }
+}
+
+/** Keep the login a server has just given this device (the app; a
+ *  browser has it in its cookies). `server` is the one that was asked:
+ *  the app may have been connected to another one since. */
+async function keepLogin(
+  server: string,
+  username: string,
+  given: Partial<NewLogin>,
+): Promise<void> {
+  const { access_token: access, refresh_token: refresh } = given;
+  if (access && refresh) await storeLogin({ server, access, refresh });
+  if (given.device_token)
+    await storeDeviceToken(server, username, given.device_token);
+}
+
+/** Have the server that gave a login end it. Both tokens go along: the
+ *  access token may have run out, and either says which login it is. */
+async function endLogin(login: Login): Promise<void> {
+  try {
+    await fetch(`${login.server}/api/auth/logout`, {
+      method: "POST",
+      headers: {
+        ...(login.access ? { Authorization: `Bearer ${login.access}` } : {}),
+        ...(login.refresh ? { "X-Refresh-Token": login.refresh } : {}),
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    // It cannot be reached: the login ends there after going unused.
+  }
+}
+
 interface AuthState {
   user: UserOut | null;
 }
@@ -43,37 +94,68 @@ function createAuthStore() {
 
   return {
     subscribe,
-    login: (loginResponse: LoginResponse) => {
-      void storeTokens(loginResponse.access_token, loginResponse.refresh_token);
-      const { access_token: _a, refresh_token: _r, ...user } = loginResponse;
-      void _a;
-      void _r;
-      set({ user: user as UserOut });
-      cacheUser(user as UserOut);
+    /** Null when the app was connected to another server before this one
+     *  answered: then it is not signed in, to either. */
+    signIn: async (
+      username: string,
+      password: string,
+    ): Promise<UserOut | null> => {
+      const server = serverOf(getServerUrl());
+      const {
+        access_token: access,
+        refresh_token: refresh,
+        device_token: device,
+        ...rest
+      } = await authApi.login(
+        username,
+        password,
+        await deviceToken(server, username),
+      );
+      if (serverOf(getServerUrl()) !== server) {
+        void endLogin({ server, access, refresh });
+        return null;
+      }
+      await keepLogin(server, username, {
+        access_token: access,
+        refresh_token: refresh,
+        device_token: device,
+      });
+      const user = rest as UserOut;
+      set({ user });
+      void cacheUser(user);
+      return user;
+    },
+    /** Use this server from now on (the app). A login stays with the
+     *  server it is for: at another one, the app is signed out of it. */
+    connectTo: async (url: string): Promise<void> => {
+      // (A login kept by an older version does not say whose it is: the
+      // server's the app is still connected to.)
+      await restoreLogin();
+      const login = storedLogin();
+      const another = login?.server !== serverOf(url);
+      if (another) {
+        // (Not waited for: that server may be why the app leaves it.)
+        if (login) void endLogin(login);
+        set({ user: null });
+        await clearLogin();
+        await forgetCachedUser();
+      }
+      setServerUrl(url);
+      if (another) await refreshAll(); // (page.data.user, as below)
     },
     logout: async () => {
       set({ user: null });
       // The server ends this login — it has to be told which one, so the
-      // app's token goes with the request before it is forgotten here.
+      // app's tokens go with the request before they are forgotten here.
       // (The browser's cookies go by themselves.)
-      const bearer = isNative() ? accessToken() : null;
-      if (isNative()) {
-        await clearTokens();
-        try {
-          const { Preferences } = await import("@capacitor/preferences");
-          await Preferences.remove({ key: CACHED_USER_KEY });
-        } catch {
-          // ignore
-        }
-      }
-      try {
-        await fetch(`${apiBase()}/auth/logout`, {
-          method: "POST",
-          headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
-        });
-      } catch {
-        // Cookie will be cleaned up by hooks.server.ts on next request
-      }
+      const login = isNative() ? storedLogin() : null;
+      await clearLogin();
+      await forgetCachedUser();
+      if (login) await endLogin(login);
+      else if (!isNative())
+        await fetch(`${apiBase()}/auth/logout`, { method: "POST" }).catch(
+          () => {},
+        );
       // Rerun the layout loads: page.data.user is cached load output and
       // survives client-side navigation, so without this the app chrome
       // keeps rendering the logged-in shell until a full restart.

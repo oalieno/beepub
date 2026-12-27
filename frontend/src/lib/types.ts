@@ -468,7 +468,14 @@ export interface TokenResponse {
   token_type: string;
 }
 
-export interface LoginResponse {
+/** What a device that has signed in keeps. */
+export interface NewLogin {
+  access_token: string;
+  refresh_token: string;
+  device_token: string;
+}
+
+export interface LoginResponse extends NewLogin {
   id: string;
   username: string;
   role: UserRole;
@@ -476,8 +483,6 @@ export interface LoginResponse {
   can_download: boolean;
   can_upload: boolean;
   is_demo?: boolean;
-  access_token: string;
-  refresh_token: string;
 }
 
 export interface IllustrationOut {
