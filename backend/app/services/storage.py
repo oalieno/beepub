@@ -92,6 +92,14 @@ def encode_cover(data: bytes, formats: tuple[str, ...] | None = None) -> bytes:
 _fetched_images = ThreadPoolExecutor(max_workers=2, thread_name_prefix="images")
 
 
+async def encode_fetched_image(data: bytes) -> bytes:
+    """An image from another website as a JPEG of our own making. Nothing
+    of the file it came in is kept. Raises when it is no such image."""
+    return await asyncio.get_running_loop().run_in_executor(
+        _fetched_images, encode_cover, data, FETCHED_IMAGE_FORMATS
+    )
+
+
 # Beside each cover, a small one for the lists: a grid card is a few
 # hundred device pixels wide, and a page of sixty full covers is some
 # 11 MB against 2. WebP, which every browser the app runs in reads.

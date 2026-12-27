@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { blockedIn } from "#lib/api/errors.ts";
 import { saveCatalog } from "./catalogs";
-import { fetchServerFeed, fetchServerSearchTemplate } from "./serverCatalogs";
+import {
+  fetchServerFeed,
+  fetchServerSearchTemplate,
+  importToServer,
+} from "./serverCatalogs";
+import type { OpdsBookEntry } from "./parse";
 
 function serverAnswers(status: number, body: unknown) {
   vi.stubGlobal(
@@ -58,5 +63,14 @@ describe("a server catalog", () => {
       reason: "private",
     });
     expect((error as Error).message).toContain("nas.lan");
+  });
+
+  it("says why a file did not become a book", async () => {
+    serverAnswers(400, { detail: "Not a book", code: "not_known_here" });
+    const entry = {
+      title: "Tides",
+      downloads: [{ href: "http://nas.lan/1", type: "text/plain" }],
+    } as OpdsBookEntry;
+    await expect(importToServer("1", entry, "2")).rejects.toThrow("Not a book");
   });
 });

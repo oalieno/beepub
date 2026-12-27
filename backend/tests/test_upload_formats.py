@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from app import errors
-from app.routers.opds_catalogs import _TYPE_SUFFIXES
+from app.services.book_kind import TYPE_SUFFIXES
 from app.services.ingest import UPLOAD_FORMATS, UPLOAD_SUFFIXES, book_suffix
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
@@ -56,7 +56,7 @@ def test_the_refusal_names_each_format():
 
 
 def test_a_catalog_type_leads_to_a_format_we_take():
-    assert set(_TYPE_SUFFIXES.values()) == set(UPLOAD_SUFFIXES)
+    assert set(TYPE_SUFFIXES.values()) == set(UPLOAD_SUFFIXES)
 
 
 @needs_frontend
@@ -71,7 +71,7 @@ def test_the_web_app_offers_each_format():
 @needs_frontend
 def test_the_web_app_imports_each_type_the_server_does():
     listed = _quoted("src/lib/opds/serverCatalogs.ts", "const IMPORTABLE = [", "]")
-    assert set(listed) == set(_TYPE_SUFFIXES)
+    assert set(listed) == set(TYPE_SUFFIXES)
 
 
 @needs_frontend

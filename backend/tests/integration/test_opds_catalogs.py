@@ -10,9 +10,11 @@ from sqlalchemy import text
 
 from app import outbound
 from app.database import AsyncSessionLocal, engine
+from app.services import storage
 from tests.factories.comic import build_cbz
 from tests.factories.epub import build_epub
 from tests.factories.fb2 import build_fb2, zipped
+from tests.integration.conftest import USER_CREDENTIALS
 from tests.integration.util import create_library
 
 pytestmark = pytest.mark.integration
@@ -24,6 +26,12 @@ EPUB = build_epub(
     title="Lamplighter's Almanac",
     identifier="urn:uuid:5f8e2a70-0000-4000-8000-00000000cafe",
 )
+
+
+def _image(width: int, height: int, fmt: str = "PNG") -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), "teal").save(out, fmt)
+    return out.getvalue()
 
 
 # What the hosts of these tests are called, and where they are.
@@ -50,6 +58,27 @@ def names(monkeypatch):
     return known
 
 
+# A page a browser runs, in the clothes of an image.
+PAGE = b"<!DOCTYPE html><html><script>1</script></html>"
+IMAGES = {
+    "/covers/1.png": (_image(4, 6), "image/png"),
+    "/covers/big.png": (_image(1400, 2100), "image/png"),
+    "/covers/webp": (_image(4, 6, "WEBP"), "image/webp"),
+    "/covers/untyped": (_image(4, 6, "GIF"), "application/octet-stream"),
+    "/covers/two-types": (PAGE, "image/png,text/html"),
+    "/covers/png-and-page": (_image(4, 6) + PAGE, "image/png,text/html"),
+    "/covers/svg": (b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml"),
+    "/covers/tiff": (_image(4, 6, "TIFF"), "image/tiff"),
+}
+# What the account opens on the catalog's host, and what is no feed.
+PAGES = {
+    "/admin/settings": "text/html; charset=utf-8",
+    "/api/users": "application/json",
+    "/config": "text/xml",
+    "/readme": "text/plain",
+}
+
+
 @pytest.fixture
 def upstream(monkeypatch):
     """Route the server's catalog fetches to an in-process fake catalog."""
@@ -67,23 +96,30 @@ def upstream(monkeypatch):
             return httpx.Response(
                 200, text=FEED, headers={"content-type": "application/atom+xml"}
             )
-        if path == "/admin":
+        if path in PAGES:
             return httpx.Response(
-                200, text="<html>settings</html>", headers={"content-type": "text/html"}
+                200,
+                text="<p>smtp_password=tin-orchard</p>",
+                headers={"content-type": PAGES[path]},
             )
-        if path == "/covers/big.png":
-            buf = io.BytesIO()
-            Image.new("RGB", (1400, 2100), "teal").save(buf, "PNG")
-            return httpx.Response(
-                200, content=buf.getvalue(), headers={"content-type": "image/png"}
-            )
-        if path == "/covers/1.png":
-            return httpx.Response(
-                200, content=b"\x89PNG", headers={"content-type": "image/png"}
-            )
+        if path in IMAGES:
+            body, kind = IMAGES[path]
+            return httpx.Response(200, content=body, headers={"content-type": kind})
         if path == "/elsewhere":
             return httpx.Response(
                 302, headers={"location": "http://router.lan:8080/status"}
+            )
+        if path == "/odd-charset":
+            return httpx.Response(
+                200,
+                content=FEED.encode() + b" " * 200_000,
+                headers={"content-type": "application/atom+xml; charset=punycode"},
+            )
+        if path == "/big5":
+            return httpx.Response(
+                200,
+                content=FEED.replace("Harbour Stacks", "港口").encode("big5"),
+                headers={"content-type": "application/atom+xml; charset=Big5"},
             )
         if path == "/download/1":
             return httpx.Response(
@@ -197,31 +233,89 @@ async def test_feed_proxy_returns_the_body_and_final_url(
     # Only feeds come back: the catalog's login may open more of its host.
     html = await user_client.get(
         f"/api/opds-catalogs/{catalog['id']}/feed",
-        params={"url": "https://books.example.org/admin"},
+        params={"url": "https://books.example.org/admin/settings"},
     )
     assert html.status_code == 415
     assert html.json()["detail"] == "opds:parse"
 
 
-async def test_image_proxy(admin_client, upstream):
+async def test_a_page_that_calls_itself_xml_is_not_a_feed(admin_client, upstream):
+    catalog = await _add(admin_client)
+    response = await admin_client.get(
+        f"/api/opds-catalogs/{catalog['id']}/feed",
+        params={"url": "https://books.example.org/config"},
+    )
+    assert response.status_code == 415
+    assert "tin-orchard" not in response.text
+
+
+async def test_a_feed_is_read_in_the_encodings_feeds_are_in(admin_client, upstream):
+    catalog = await _add(admin_client)
+    path = f"/api/opds-catalogs/{catalog['id']}/feed"
+    big5 = await admin_client.get(
+        path, params={"url": "https://books.example.org/big5"}
+    )
+    assert "港口" in big5.json()["body"]
+    # Python has a codec of this name, but no feed is in it.
+    odd = await admin_client.get(
+        path, params={"url": "https://books.example.org/odd-charset"}
+    )
+    assert odd.json()["body"].strip() == FEED
+
+
+# --------------------------------------------------------------------------
+# Images
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "size"),
+    [
+        ("/covers/1.png", (4, 6)),
+        ("/covers/webp", (4, 6)),
+        ("/covers/untyped", (4, 6)),
+        ("/covers/png-and-page", (4, 6)),
+        # A full-size cover comes back cut to the card size.
+        ("/covers/big.png", (800, 1200)),
+    ],
+)
+async def test_an_image_is_made_anew(admin_client, upstream, path, size):
     catalog = await _add(admin_client)
     response = await admin_client.get(
         f"/api/opds-catalogs/{catalog['id']}/image",
-        params={"url": "https://books.example.org/covers/1.png"},
+        params={"url": f"https://books.example.org{path}"},
     )
     assert response.status_code == 200
-    assert response.headers["content-type"] == "image/png"
-    # A full-size cover comes back cut to the card size.
-    big = await admin_client.get(
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in response.headers["content-security-policy"]
+    assert b"<script>" not in response.content
+    assert Image.open(io.BytesIO(response.content)).size == size
+
+
+@pytest.mark.parametrize(
+    "path", ["/covers/two-types", "/covers/svg", "/covers/tiff", "/opds/root"]
+)
+async def test_what_is_no_image_is_refused(admin_client, upstream, path):
+    catalog = await _add(admin_client)
+    response = await admin_client.get(
+        f"/api/opds-catalogs/{catalog['id']}/image",
+        params={"url": f"https://books.example.org{path}"},
+    )
+    assert response.status_code == 415
+    assert b"<script>" not in response.content
+
+
+async def test_an_image_of_too_many_pixels_is_refused(
+    admin_client, upstream, monkeypatch
+):
+    monkeypatch.setattr(storage, "MAX_IMAGE_PIXELS", 1400 * 2100 - 1)
+    catalog = await _add(admin_client)
+    response = await admin_client.get(
         f"/api/opds-catalogs/{catalog['id']}/image",
         params={"url": "https://books.example.org/covers/big.png"},
     )
-    assert big.headers["content-type"] == "image/jpeg"
-    assert Image.open(io.BytesIO(big.content)).size == (800, 1200)
-    not_image = await admin_client.get(
-        f"/api/opds-catalogs/{catalog['id']}/image", params={"url": ROOT + "/root"}
-    )
-    assert not_image.status_code == 415
+    assert response.status_code == 415
 
 
 # --------------------------------------------------------------------------
@@ -388,6 +482,44 @@ async def test_an_account_stored_in_a_url_is_not_shown_either(
 # --------------------------------------------------------------------------
 # Import
 # --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "status"),
+    [
+        ("/admin/settings", 400),
+        ("/api/users", 400),
+        ("/config", 400),
+        # The server itself calls it text.
+        ("/readme", 200),
+    ],
+)
+async def test_a_page_does_not_become_a_book(
+    admin_client, user_client, upstream, path, status
+):
+    """The account an admin saved may open more than books."""
+    users = (await admin_client.get("/api/admin/users")).json()
+    user_id = next(
+        u["id"] for u in users if u["username"] == USER_CREDENTIALS["username"]
+    )
+    await admin_client.put(
+        f"/api/admin/users/{user_id}/permissions", json={"can_upload": True}
+    )
+    catalog = await _add(admin_client, username="owner", password="s3cret")
+    library_id = await create_library(admin_client)
+    for declared in ("text/plain", "application/epub+zip"):
+        response = await user_client.post(
+            f"/api/opds-catalogs/{catalog['id']}/import",
+            json={
+                "url": f"https://books.example.org{path}",
+                "library_id": library_id,
+                "title": "Settings",
+                "type": declared,
+            },
+        )
+        assert response.status_code == status, response.text
+    total = (await user_client.get("/api/books")).json()["total"]
+    assert total == (2 if status == 200 else 0)
 
 
 async def test_import_adds_the_book_once(admin_client, upstream):

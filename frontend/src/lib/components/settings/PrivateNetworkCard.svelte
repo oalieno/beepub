@@ -128,7 +128,7 @@
       {/if}
 
       <div class="border-t border-border/40 pt-4">
-        <h3 class="text-sm font-medium text-foreground">
+        <h3 class="font-sans text-sm font-medium text-foreground">
           {m.private_network_blocked()}
         </h3>
         {#if access.blocked.length === 0}

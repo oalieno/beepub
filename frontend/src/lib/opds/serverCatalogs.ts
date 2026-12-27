@@ -163,7 +163,10 @@ export async function importToServer(
       type: download.type,
     })) as { status: "imported" | "duplicate"; book: BookOut };
   } catch (err) {
-    if ((err as { status?: number }).status === 415) throw err;
+    // What is wrong with the file, the server says in the reader's words.
+    const { status, message } = err as Error & { status?: number };
+    if ((status === 400 || status === 415) && !message.startsWith("opds:"))
+      throw err;
     throw toOpdsError(err);
   }
 }

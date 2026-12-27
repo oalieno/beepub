@@ -4,16 +4,18 @@ browses), a proxy for feeds and images, and import into a library.
 The client parses feeds itself — the same parser the app uses for
 on-device catalogs — so the proxy hands back the body and the final URL
 its relative links resolve against. Fetch rules live in opds_fetch.
+
+What a catalog answers is an outside website's: a feed goes on as text, an
+image is made anew, and a file becomes a book only if it is one.
 """
 
 import asyncio
-import mimetypes
 import os
 import re
 import uuid
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
@@ -29,9 +31,8 @@ from app.models.opds_catalog import OpdsCatalog
 from app.models.user import User, UserRole
 from app.schemas.book import BookOut
 from app.services.access import accessible_book_ids_select
+from app.services.book_kind import book_kind
 from app.services.ingest import (
-    UPLOAD_SUFFIXES,
-    book_suffix,
     commit_ingested,
     ingest_upload,
     require_upload_permission,
@@ -48,7 +49,11 @@ from app.services.opds_fetch import (
 )
 from app.services.outbound_access import blocked_error, get_allowlist, note_blocked
 from app.services.partial_md5 import compute_partial_md5
-from app.services.storage import COVER_MAX_WIDTH, MAX_UPLOAD_SIZE, get_book_path
+from app.services.storage import (
+    MAX_UPLOAD_SIZE,
+    encode_fetched_image,
+    get_book_path,
+)
 
 router = APIRouter(prefix="/api/opds-catalogs", tags=["opds-catalogs"])
 
@@ -56,33 +61,6 @@ FEED_ACCEPT = (
     "application/atom+xml;profile=opds-catalog, application/atom+xml, "
     "application/opensearchdescription+xml, application/xml;q=0.9, */*;q=0.8"
 )
-
-
-# Acquisition types we ingest, by the suffix the upload path dispatches on.
-_TYPE_SUFFIXES = {
-    "application/epub+zip": ".epub",
-    "application/pdf": ".pdf",
-    "application/x-mobipocket-ebook": ".mobi",
-    "application/x-mobi8-ebook": ".azw3",
-    "application/vnd.amazon.ebook": ".azw3",
-    # FB2 was never registered: every catalog has its own name for it.
-    "application/fb2": ".fb2",
-    "application/x-fb2": ".fb2",
-    "application/fb2+xml": ".fb2",
-    "text/fb2+xml": ".fb2",
-    "application/x-fictionbook": ".fb2",
-    "application/x-fictionbook+xml": ".fb2",
-    "application/fb2+zip": ".fbz",
-    "application/x-zip-compressed-fb2": ".fbz",
-    "application/vnd.comicbook+zip": ".cbz",
-    "application/x-cbz": ".cbz",
-    "application/vnd.comicbook-rar": ".cbr",
-    "application/x-cbr": ".cbr",
-    "application/x-cb7": ".cb7",
-    # What Calibre-Web calls a CB7.
-    "application/x-7z-compressed": ".cb7",
-    "text/plain": ".txt",
-}
 
 
 class CatalogOut(BaseModel):
@@ -315,24 +293,55 @@ async def fetch_feed(
         result = await fetcher.fetch(url or root, FEED_MAX_BYTES, FEED_ACCEPT)
     except OpdsFetchError as exc:
         raise await _fetch_failed(exc, catalog.name, current_user) from exc
-    # Only feeds go back to the client: the catalog's credentials may open
-    # more of its host than the catalog (an admin page served as HTML).
-    # "opds:parse" is what an HTML answer is to the client — a bare origin
-    # that needs /opds.
-    head = result.body[:512].lstrip()
-    if "xml" not in result.content_type.lower() and not head.startswith(
-        (b"<?xml", b"<feed", b"<OpenSearchDescription")
-    ):
+    # (In a thread: ten megabytes take a while to decode.)
+    body = await asyncio.to_thread(_feed_text, result.body, result.content_type)
+    if body is None:
         raise HTTPException(status_code=415, detail="opds:parse")
-    charset = "utf-8"
-    match = re.search(r"charset=([\w.-]+)", result.content_type, re.IGNORECASE)
-    if match:
-        charset = match.group(1)
-    try:
-        body = result.body.decode(charset, errors="replace")
-    except LookupError:
-        body = result.body.decode("utf-8", errors="replace")
     return FeedOut(url=result.url, body=body)
+
+
+# The encodings a feed may name. (Python knows many more, and not all of them
+# are encodings of text, or quick.)
+_CHARSETS = {
+    *("utf-8", "utf8", "utf-16", "utf-16le", "utf-16be", "us-ascii", "ascii"),
+    *(f"iso-8859-{n}" for n in range(1, 17) if n != 12),
+    *(f"windows-{n}" for n in range(1250, 1259)),
+    *("big5", "big5-hkscs", "gb2312", "gbk", "gb18030"),
+    *("shift-jis", "euc-jp", "euc-kr", "koi8-r", "koi8-u"),
+}
+_BLANK_RE = re.compile(r"[\s\ufeff]*")
+_ROOT_RE = re.compile(r"<(?:[\w.-]+:)?([\w.-]+)")
+
+
+def _root_of(text: str) -> str | None:
+    """The name of an XML document's first element."""
+    at = 0
+    while True:
+        if blank := _BLANK_RE.match(text, at):
+            at = blank.end()
+        for start, end in (("<?", "?>"), ("<!--", "-->"), ("<!", ">")):
+            if text.startswith(start, at):
+                close = text.find(end, at)
+                if close < 0:
+                    return None
+                at = close + len(end)
+                break
+        else:
+            root = _ROOT_RE.match(text, at)
+            return root[1] if root else None
+
+
+def _feed_text(data: bytes, content_type: str) -> str | None:
+    """A feed as text, or None when it is something else. Only feeds go back
+    to the client: the catalog's credentials may open more of its host than
+    the catalog (an admin page). "opds:parse" is what an HTML answer is to
+    the client — a bare origin that needs /opds."""
+    match = re.search(r"charset=[\"']?([\w.-]+)", content_type, re.IGNORECASE)
+    charset = match[1].lower().replace("_", "-") if match else "utf-8"
+    if charset not in _CHARSETS:
+        charset = "utf-8"
+    text = data.decode(charset, errors="replace")
+    return text if _root_of(text) in ("feed", "OpenSearchDescription") else None
 
 
 @router.get("/{catalog_id}/image")
@@ -348,42 +357,23 @@ async def fetch_image(
         result = await fetcher.fetch(url, IMAGE_MAX_BYTES, "image/*")
     except OpdsFetchError as exc:
         raise await _fetch_failed(exc, catalog.name, current_user) from exc
-    content_type = result.content_type.split(";")[0].strip().lower()
-    if not content_type.startswith("image/") or content_type == "image/svg+xml":
-        raise HTTPException(status_code=415, detail="Not an image")
-    body, content_type = await asyncio.to_thread(
-        _shrink_image, result.body, content_type
-    )
-    return Response(
-        content=body,
-        media_type=content_type,
-        headers={"Cache-Control": "private, max-age=86400"},
-    )
-
-
-# Catalog grids ask for the full cover (thumbnails are often ~100px wide,
-# too small for the card); it is cut to our own cover size on the way.
-IMAGE_MAX_WIDTH = COVER_MAX_WIDTH
-
-
-def _shrink_image(data: bytes, content_type: str) -> tuple[bytes, str]:
-    """The image at most IMAGE_MAX_WIDTH wide, as JPEG when resized. What
-    Pillow can't read passes through as sent."""
-    import io
-
-    from PIL import Image
-
+    # Whatever it says it is, what goes on is a JPEG made here: a file that a
+    # browser would run as a page has no way through. The full cover comes in
+    # (thumbnails are often ~100px wide, too small for a card) and is cut to
+    # our own cover size.
     try:
-        with Image.open(io.BytesIO(data)) as img:
-            if img.width <= IMAGE_MAX_WIDTH:
-                return data, content_type
-            height = round(img.height * IMAGE_MAX_WIDTH / img.width)
-            small = img.convert("RGB").resize((IMAGE_MAX_WIDTH, height), Image.LANCZOS)
-            out = io.BytesIO()
-            small.save(out, "JPEG", quality=85)
-            return out.getvalue(), "image/jpeg"
+        image = await encode_fetched_image(result.body)
     except Exception:
-        return data, content_type
+        raise HTTPException(status_code=415, detail="Not an image") from None
+    return Response(
+        content=image,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 def _filename(disposition: str | None) -> str | None:
@@ -394,22 +384,6 @@ def _filename(disposition: str | None) -> str | None:
         return unquote(match.group(1).strip().strip('"'))
     match = re.search(r'filename="?([^";]+)"?', disposition, re.IGNORECASE)
     return match.group(1).strip() if match else None
-
-
-def _suffix(
-    declared: str | None, content_type: str, name: str | None, url: str
-) -> str | None:
-    """The upload suffix for a downloaded file: the feed's declared type,
-    then the response type, then a file name's extension."""
-    for mime in (declared, content_type):
-        mime = (mime or "").split(";")[0].strip().lower()
-        if mime in _TYPE_SUFFIXES:
-            return _TYPE_SUFFIXES[mime]
-    for candidate in (name, unquote(urlsplit(url).path)):
-        if suffix := book_suffix(candidate):
-            return suffix
-    guessed = mimetypes.guess_extension((content_type or "").split(";")[0])
-    return guessed if guessed in UPLOAD_SUFFIXES else None
 
 
 def _safe_stem(title: str | None) -> str:
@@ -438,9 +412,9 @@ async def import_book(
         except OpdsFetchError as exc:
             raise await _fetch_failed(exc, catalog.name, current_user) from exc
         name = _filename(result.content_disposition)
-        suffix = _suffix(body.type, result.content_type, name, result.url)
-        if suffix is None:
-            raise errors.UPLOAD_FORMAT()
+        suffix = await asyncio.to_thread(
+            book_kind, tmp, body.type, result.content_type, name, result.url
+        )
 
         if suffix == ".epub":
             digest = await asyncio.to_thread(compute_partial_md5, tmp)

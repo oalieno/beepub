@@ -1,5 +1,8 @@
 """Tests for app.services.storage — path generation, file save/delete."""
 
+import asyncio
+import threading
+import time
 import uuid
 from unittest.mock import AsyncMock, mock_open, patch
 
@@ -12,6 +15,7 @@ from app.services.storage import (
     MAX_UPLOAD_SIZE,
     delete_file,
     encode_cover,
+    encode_fetched_image,
     get_book_path,
     get_cover_path,
     get_illustration_path,
@@ -312,3 +316,35 @@ def test_encode_cover_refuses_a_picture_of_too_many_pixels(monkeypatch):
     monkeypatch.setattr(storage, "MAX_IMAGE_PIXELS", 1000 * 1500 - 1)
     with pytest.raises(ValueError, match="too large"):
         encode_cover(data)
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "GIF", "AVIF"])
+async def test_a_fetched_image_becomes_a_jpeg(fmt):
+    data = _image_bytes("RGB", (40, 60), "teal", fmt) + b"<script>1</script>"
+    out = await encode_fetched_image(data)
+    assert _decode(out).format == "JPEG"
+    assert b"<script>" not in out
+
+
+async def test_a_fetched_image_is_of_a_kind_the_web_shows():
+    with pytest.raises(OSError):
+        await encode_fetched_image(_image_bytes("RGB", (4, 6), "teal", "TIFF"))
+
+
+async def test_fetched_images_are_decoded_two_at_a_time(monkeypatch):
+    lock = threading.Lock()
+    now = most = 0
+
+    def slowly(_data, _formats):
+        nonlocal now, most
+        with lock:
+            now += 1
+            most = max(most, now)
+        time.sleep(0.05)
+        with lock:
+            now -= 1
+        return b""
+
+    monkeypatch.setattr(storage, "encode_cover", slowly)
+    await asyncio.gather(*(encode_fetched_image(b"") for _ in range(6)))
+    assert most == 2
