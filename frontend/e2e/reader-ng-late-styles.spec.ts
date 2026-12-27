@@ -14,7 +14,9 @@ import {
  * WebKit may take the reader's styles into a chapter some frames after
  * they were put there (styles-in-force.ts). A chapter read in between is
  * read as its book wrote it: one the reader had set vertical was laid out
- * as a horizontal one, and stayed so.
+ * as a horizontal one, and stayed so; one measured in between had no
+ * size yet, and the reader was put in another chapter as its neighbours
+ * joined it.
  *
  * It happens on a busy device over a slow connection, so that is what
  * this makes: every core has other work, and a chapter's files take their
@@ -42,7 +44,8 @@ test.afterEach(async ({ page }) => {
   await resetProgress(page.request, id);
 });
 
-/** Which way the strip runs, and which way the text on it does. */
+/** The chapter the reader is in, which way the strip runs, which way the
+ *  text on it does, and whether the chapters on both sides have joined. */
 const layout = (page: Page) =>
   page.evaluate(() => {
     const { core } = window.__beepubReaderNG;
@@ -51,12 +54,14 @@ const layout = (page: Page) =>
         doc.defaultView!.getComputedStyle(doc.body).writingMode.split("-")[0],
     );
     return {
+      index: core.lastLocation.index as number,
       vertical: core.strip.vertical as boolean,
       text: [...new Set(texts)],
+      joined: texts.length > 2,
     };
   });
 
-test("on a slow phone a scrolled book runs the way it was set", async ({
+test("on a slow phone a scrolled book runs the way it was set, and turning it leaves the reader on the page", async ({
   page,
   request,
 }) => {
@@ -73,7 +78,8 @@ test("on a slow phone a scrolled book runs the way it was set", async ({
       await route.continue().catch(() => {});
     });
 
-  // Opened on each of the book's plates, turned and turned back.
+  // Opened on each of the book's plates, turned and turned back. (A plate
+  // is a chapter as short as they come: the first to be lost.)
   for (const plate of [1, 3, 5]) {
     await resetProgress(request, bookId, `epubcfi(/6/${(plate + 1) * 2}!/4)`);
     await page.goto(`/books/${bookId}/read?turn=scroll&size=24`);
@@ -85,7 +91,12 @@ test("on a slow phone a scrolled book runs the way it was set", async ({
     const runs = (vertical: boolean) =>
       expect
         .poll(() => layout(page), { timeout: 15_000 })
-        .toEqual({ vertical, text: [vertical ? "vertical" : "horizontal"] });
+        .toEqual({
+          index: plate,
+          vertical,
+          text: [vertical ? "vertical" : "horizontal"],
+          joined: true,
+        });
     await runs(true);
     for (const mode of ["horizontal", "vertical", "horizontal", "vertical"]) {
       await page.evaluate((mode) => {
