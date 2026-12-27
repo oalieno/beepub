@@ -79,6 +79,7 @@ def parse_epub_metadata(file_path: str) -> dict[str, Any]:
     # (the router turns this into a 400); anything after that is best-effort,
     # because real-world EPUBs get metadata wrong in endless ways.
     book = epub.read_epub(file_path, options={"ignore_ncx": True})
+    book.close()  # What is read below, it has.
 
     try:
         title = book.get_metadata("DC", "title")
@@ -192,6 +193,7 @@ def extract_cover(file_path: str, cover_path: str) -> bool:
             return img_item
         return None
 
+    book = None
     try:
         book = epub.read_epub(file_path, options={"ignore_ncx": True})
 
@@ -289,3 +291,6 @@ def extract_cover(file_path: str, cover_path: str) -> bool:
 
     except Exception:
         return False
+    finally:
+        if book is not None:
+            book.close()

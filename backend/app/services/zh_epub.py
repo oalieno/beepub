@@ -28,6 +28,7 @@ from difflib import SequenceMatcher
 
 from lxml import etree
 
+from app.services.archive_limits import BookZip
 from app.services.markup import attribute_values, body_of, replace_tags
 from app.services.zhconv import convert, convert_name
 
@@ -370,7 +371,7 @@ class _Package:
         return [path for path in dict.fromkeys(self.spine) if path in documents]
 
 
-def _read_package(zf: zipfile.ZipFile) -> _Package:
+def _read_package(zf: BookZip) -> _Package:
     names = {n.lower(): n for n in zf.namelist()}
 
     def real(path: str) -> str | None:
@@ -416,7 +417,7 @@ def convert_epub(src: str, dst: str, mode: str) -> ConvertedBook:
     other entry is copied as is, in the original order (mimetype first,
     stored)."""
     result = ConvertedBook()
-    with zipfile.ZipFile(src) as zf:
+    with BookZip(src) as zf:
         package = _read_package(zf)
         spine_index: dict[str, list[int]] = {}
         for index, path in enumerate(package.spine):
@@ -443,7 +444,10 @@ def convert_epub(src: str, dst: str, mode: str) -> ConvertedBook:
         with zipfile.ZipFile(dst, "w") as out:
             for info in zf.infolist():
                 data = rewritten.get(info.filename)
-                out.writestr(info, data if data is not None else zf.read(info))
+                if data is None:
+                    zf.copy_entry(info, out)
+                else:
+                    out.writestr(info, data)
     return result
 
 
@@ -539,7 +543,7 @@ def preview(src: str) -> list[Segment] | None:
     sentence_fallback = None
     line_fallback = None
     scanned = 0
-    with zipfile.ZipFile(src) as zf:
+    with BookZip(src) as zf:
         package = _read_package(zf)
         for path in package.pages():
             text = _lines(_decode(zf.read(path))[0])
@@ -572,7 +576,7 @@ def sample_text(src: str, limit: int = 20_000) -> str:
     """The first ``limit`` characters of the book's body text."""
     parts: list[str] = []
     size = 0
-    with zipfile.ZipFile(src) as zf:
+    with BookZip(src) as zf:
         package = _read_package(zf)
         for path in package.pages():
             raw, _ = _decode(zf.read(path))

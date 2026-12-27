@@ -6,16 +6,15 @@ image-only manga EPUB both come out as the same list.
 
 from __future__ import annotations
 
-import io
 import posixpath
 import re
-import zipfile
 from dataclasses import asdict, dataclass
 from functools import cache
 
 from lxml import etree
 from PIL import Image
 
+from app.services.archive_limits import MAX_DOCUMENT_SIZE, BookZip
 from app.services.markup import attribute_values
 
 _CONTAINER_NS = {"c": "urn:oasis:names:tc:opendocument:xmlns:container"}
@@ -102,7 +101,7 @@ def _spread(properties: str) -> str | None:
 
 def read_page_manifest(file_path: str) -> PageManifest:
     """Read the spine of the EPUB at ``file_path`` as a list of pages."""
-    with zipfile.ZipFile(file_path) as zf:
+    with BookZip(file_path) as zf:
         container = etree.fromstring(zf.read("META-INF/container.xml"))
         rootfile = container.find(".//c:rootfile", _CONTAINER_NS)
         if rootfile is None:
@@ -143,7 +142,11 @@ def read_page_manifest(file_path: str) -> PageManifest:
             """The image a page shows, and the page's size."""
             image = None
             size = None
-            if media_type in _XHTML_TYPES and path in names:
+            if (
+                media_type in _XHTML_TYPES
+                and path in names
+                and zf.getinfo(path).file_size <= MAX_DOCUMENT_SIZE
+            ):
                 text = zf.read(path).decode("utf-8", errors="replace")
                 shown = _first_value(_IMG_RE, _SRC_RE, text) or _first_value(
                     _SVG_IMAGE_RE, _HREF_RE, text
@@ -157,7 +160,8 @@ def read_page_manifest(file_path: str) -> PageManifest:
                 image = path
             if size is None and image is not None:
                 try:
-                    with Image.open(io.BytesIO(zf.read(image))) as im:
+                    # (Only as far as it says how large the picture is.)
+                    with zf.open(image) as file, Image.open(file) as im:
                         size = im.size
                 except Exception:
                     size = None

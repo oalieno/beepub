@@ -40,6 +40,7 @@ from lxml import etree, html
 from app.services.archive_limits import (
     MAX_UNPACKED_ENTRY,
     ArchiveTooLargeError,
+    BookZip,
     UnpackedSize,
 )
 from app.services.isolated import limit_resources, run_isolated
@@ -158,14 +159,15 @@ def _copy_kf8_epub(src: str, out_path: str) -> None:
     the metadata pipeline could mistake for an ISBN — replaced by a UUID
     in the OPF. Everything else is copied entry for entry."""
     uid = f"urn:uuid:{uuid.uuid4()}"
-    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(out_path, "w") as zout:
+    with BookZip(src) as zin, zipfile.ZipFile(out_path, "w") as zout:
         for info in zin.infolist():
-            data = zin.read(info.filename)
-            if info.filename.endswith(".opf"):
-                data = _MOBI_UID_RE.sub(
-                    lambda m: f"<dc:identifier{m.group(1)}>{uid}</dc:identifier>",
-                    data.decode("utf-8", errors="replace"),
-                ).encode("utf-8")
+            if not info.filename.endswith(".opf"):
+                zin.copy_entry(info, zout)
+                continue
+            data = _MOBI_UID_RE.sub(
+                lambda m: f"<dc:identifier{m.group(1)}>{uid}</dc:identifier>",
+                zin.read(info).decode("utf-8", errors="replace"),
+            ).encode("utf-8")
             zout.writestr(info, data, compress_type=info.compress_type)
 
 

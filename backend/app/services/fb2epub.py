@@ -33,6 +33,7 @@ from PIL import Image
 
 from app import errors
 from app.errors import BookFileError
+from app.services.archive_limits import BookZip
 from app.services.isbn import is_valid_isbn
 
 
@@ -53,7 +54,7 @@ def _read_file(path: str) -> bytes:
         with open(path, "rb") as f:
             return f.read()
     try:
-        with zipfile.ZipFile(path) as archive:
+        with BookZip(path) as archive:
             return archive.read(_book_in(archive))
     # (RuntimeError: an encrypted entry, or a compression Python lacks.)
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:

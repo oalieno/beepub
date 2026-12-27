@@ -225,6 +225,9 @@ async def ingest_upload(
         if contents != file_path:
             hint = Path(file.filename or "").stem
             await asyncio.to_thread(make_page_epub, file_path, contents, hint)
+        if recipe.convert or contents != file_path:
+            # What came of it is read here, as an upload would be.
+            await asyncio.to_thread(refuse_oversized_zip, contents)
         simplified = (
             await asyncio.to_thread(_is_simplified, file_path)
             if recipe.script

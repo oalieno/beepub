@@ -13,6 +13,7 @@ import shutil
 import uuid
 import zipfile
 import zlib
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -48,6 +49,11 @@ from app.schemas.book import (
 from app.services.access import (
     get_accessible_book,
     may_convert_book,
+)
+from app.services.archive_limits import (
+    MAX_DOCUMENT_SIZE,
+    ArchiveTooLargeError,
+    BookZip,
 )
 from app.services.background import enqueue_after_commit
 from app.services.book_files import (
@@ -365,6 +371,8 @@ async def get_book_content(
         data = await asyncio.to_thread(_read_epub_entry, contents, path)
     except KeyError:
         raise errors.PATH_NOT_IN_EPUB() from None
+    except ArchiveTooLargeError:
+        raise errors.UPLOAD_TOO_LARGE() from None
     content_type, _ = mimetypes.guess_type(path)
     # Only what can do nothing by itself is sent as what it is. A chapter
     # is not sent as a page, nor a script as a script, which a book could
@@ -373,6 +381,10 @@ async def get_book_content(
     if content_type is None or not _PASSIVE_TYPE.fullmatch(content_type):
         content_type = "application/octet-stream"
 
+    if isinstance(data, tuple):
+        size, pieces = data
+        headers["Content-Length"] = str(size)
+        return StreamingResponse(pieces, media_type=content_type, headers=headers)
     return Response(
         content=data,
         media_type=content_type,
@@ -395,20 +407,42 @@ def _self_closed(tag: re.Match[str]) -> str:
     return tag[0] if tag[0].endswith("/>") else f"{tag[0][:-1]}/>"
 
 
-def _read_epub_entry(file_path: str, path: str) -> bytes:
-    with zipfile.ZipFile(file_path, "r") as zf:
-        try:
-            data = zf.read(path)
-        except KeyError:
-            # A book made on a case-insensitive file system may name a file
-            # "style/a.css" that the zip holds as "Style/a.css".
-            folded = {n.lower(): n for n in zf.namelist()}
-            if path.lower() not in folded:
-                raise
-            data = zf.read(folded[path.lower()])
+# A file of a book larger than this — sound, video — is sent as it is
+# unpacked, and not held in memory. 8 MB: hardly a picture is.
+_SENT_WHOLE = 8 * 1024 * 1024
+_CHAPTERS = (".xhtml", ".html", ".htm")
 
+
+def _find_entry(zf: BookZip, path: str) -> zipfile.ZipInfo:
+    try:
+        return zf.getinfo(path)
+    except KeyError:
+        # A book made on a case-insensitive file system may name a file
+        # "style/a.css" that the zip holds as "Style/a.css".
+        folded = {n.lower(): n for n in zf.namelist()}
+        if path.lower() not in folded:
+            raise
+        return zf.getinfo(folded[path.lower()])
+
+
+def _read_epub_entry(file_path: str, path: str) -> bytes | tuple[int, Iterator[bytes]]:
+    """The file as it is served; a large one as its size and its pieces."""
+    with BookZip(file_path) as zf:
+        entry = _find_entry(zf, path)
+        most = MAX_DOCUMENT_SIZE if path.endswith(_CHAPTERS) else _SENT_WHOLE
+        if entry.file_size <= most:
+            return _as_served(path, zf.read(entry))
+
+    def pieces() -> Iterator[bytes]:
+        with BookZip(file_path) as zf:
+            yield from zf.pieces(entry)
+
+    return entry.file_size, pieces()
+
+
+def _as_served(path: str, data: bytes) -> bytes:
     # Fix malformed XHTML: self-close void elements (e.g. <link ...> → <link .../>)
-    if path.endswith((".xhtml", ".html", ".htm")):
+    if path.endswith(_CHAPTERS):
         text = data.decode("utf-8", errors="replace")
         data = replace_tags(_VOID_ELEMENT_RE, _self_closed, text).encode("utf-8")
     return data
@@ -429,7 +463,7 @@ async def list_epub_images(
     image_exts = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 
     def scan() -> list[dict]:
-        with zipfile.ZipFile(contents, "r") as zf:
+        with BookZip(contents) as zf:
             return [
                 {"path": name, "name": os.path.basename(name)}
                 for name in sorted(zf.namelist())

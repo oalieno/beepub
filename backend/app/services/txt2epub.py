@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from xml.sax.saxutils import escape
 
+from app.services.archive_limits import MAX_ARCHIVE_ENTRIES, ArchiveTooLargeError
+
 # --------------------------------------------------------------------------
 # Decoding
 # --------------------------------------------------------------------------
@@ -492,13 +494,13 @@ def write_epub(book: TxtBook, out_path: str) -> None:
     # Files: every section with text gets one; a part heading with no
     # text of its own is a TOC node pointing at its first chapter.
     entries: list[_Entry] = []
-    files: list[tuple[str, str]] = []  # (href, xhtml)
+    files: list[tuple[str, Section]] = []
     parent: _Entry | None = None
     for sec in book.sections:
         href = None
         if sec.paragraphs or sec.level == LEVEL_CHAPTER:
             href = f"text/{len(files) + 1:04d}.xhtml"
-            files.append((href, _xhtml(sec, lang)))
+            files.append((href, sec))
         entry = _Entry(sec, href)
         if sec.level == LEVEL_PART:
             entries.append(entry)
@@ -508,6 +510,8 @@ def write_epub(book: TxtBook, out_path: str) -> None:
         else:
             entries.append(entry)
 
+    if len(files) > MAX_ARCHIVE_ENTRIES:
+        raise ArchiveTooLargeError(f"{len(files)} chapters")
     manifest = [
         '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
         '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
@@ -576,7 +580,8 @@ def write_epub(book: TxtBook, out_path: str) -> None:
             ("OEBPS/style.css", _CSS),
         ):
             zf.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
-        for href, xhtml in files:
+        for href, sec in files:
+            xhtml = _xhtml(sec, lang)
             zf.writestr(f"OEBPS/{href}", xhtml, compress_type=zipfile.ZIP_DEFLATED)
 
 

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
 
@@ -48,6 +50,17 @@ def _html_to_text(content: bytes) -> str:
         # Fallback: decode and strip tags with regex
         text = content.decode("utf-8", errors="ignore")
         return replace_tags(_TAG_RE, "", text)
+
+
+@contextmanager
+def _opened(file_path: str) -> Iterator[epub.EpubBook]:
+    book = epub.read_epub(
+        file_path, options={"ignore_ncx": True, "ignore_images": True}
+    )
+    try:
+        yield book
+    finally:
+        book.close()
 
 
 def _item_text(item: epub.EpubItem) -> str:
@@ -139,10 +152,8 @@ def count_picture_pages(book: epub.EpubBook) -> SpinePictures:
 def classify_image_book(file_path: str) -> bool:
     """Whether the EPUB is an image book: at least 80% of its linear spine
     items are picture pages. Raises when the file cannot be read."""
-    book = epub.read_epub(
-        file_path, options={"ignore_ncx": True, "ignore_images": True}
-    )
-    return count_picture_pages(book).is_image_book
+    with _opened(file_path) as book:
+        return count_picture_pages(book).is_image_book
 
 
 @dataclass
@@ -155,12 +166,10 @@ def extract_book_text(file_path: str, max_chars: int = 500_000) -> ExtractedText
     """The book's text chunks (see extract_full_text) and its picture-page
     count, from one read of the file. The count walks the whole spine,
     past where the chunks stop."""
-    book = epub.read_epub(
-        file_path, options={"ignore_ncx": True, "ignore_images": True}
-    )
-    return ExtractedText(
-        chunks=_chunks_of(book, max_chars), pictures=count_picture_pages(book)
-    )
+    with _opened(file_path) as book:
+        return ExtractedText(
+            chunks=_chunks_of(book, max_chars), pictures=count_picture_pages(book)
+        )
 
 
 def extract_full_text(file_path: str, max_chars: int = 500_000) -> list[TextChunk]:
@@ -169,10 +178,8 @@ def extract_full_text(file_path: str, max_chars: int = 500_000) -> list[TextChun
     Returns a list of TextChunk objects, each representing one spine section.
     Stops accumulating once max_chars is reached.
     """
-    book = epub.read_epub(
-        file_path, options={"ignore_ncx": True, "ignore_images": True}
-    )
-    return _chunks_of(book, max_chars)
+    with _opened(file_path) as book:
+        return _chunks_of(book, max_chars)
 
 
 def _chunks_of(book: epub.EpubBook, max_chars: int) -> list[TextChunk]:
@@ -227,29 +234,27 @@ def extract_text_up_to(
         n = int(cfi_match.group(2))
         spine_cutoff = (n // 2) - 1
 
-    book = epub.read_epub(
-        file_path, options={"ignore_ncx": True, "ignore_images": True}
-    )
     parts: list[str] = []
     total_chars = 0
     text_of = cache(_item_text)
 
-    for idx, item in _get_spine_items(book):
-        if spine_cutoff is not None and idx > spine_cutoff:
-            break
+    with _opened(file_path) as book:
+        for idx, item in _get_spine_items(book):
+            if spine_cutoff is not None and idx > spine_cutoff:
+                break
 
-        text = text_of(item)
-        if not text:
-            continue
+            text = text_of(item)
+            if not text:
+                continue
 
-        if total_chars + len(text) > max_chars:
-            remaining = max_chars - total_chars
-            if remaining > 0:
-                parts.append(text[:remaining])
-            break
+            if total_chars + len(text) > max_chars:
+                remaining = max_chars - total_chars
+                if remaining > 0:
+                    parts.append(text[:remaining])
+                break
 
-        parts.append(text)
-        total_chars += len(text)
+            parts.append(text)
+            total_chars += len(text)
 
     return "\n\n".join(parts)
 
@@ -279,12 +284,13 @@ def count_words(file_path: str) -> int | None:
     Returns None if the file cannot be parsed.
     """
     try:
-        book = epub.read_epub(
-            file_path, options={"ignore_ncx": True, "ignore_images": True}
-        )
+        with _opened(file_path) as book:
+            return _count_words(book)
     except Exception:
         return None
 
+
+def _count_words(book: epub.EpubBook) -> int:
     total = 0
     for _idx, item in _get_spine_items(book):
         try:

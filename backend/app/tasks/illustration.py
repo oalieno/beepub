@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 import os
 import uuid
-import zipfile
 
 from app.celeryapp import celery
+from app.services.archive_limits import MAX_PICTURE_SIZE, BookZip
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +22,8 @@ def _load_reference_images(reference_images: list[dict] | None) -> list[bytes] |
     result = []
     for ref in reference_images:
         if ref["type"] == "epub":
-            with zipfile.ZipFile(ref["epub_path"], "r") as zf:
-                result.append(zf.read(ref["image_path"]))
+            with BookZip(ref["epub_path"]) as zf:
+                result.append(zf.read(ref["image_path"], limit=MAX_PICTURE_SIZE))
         elif ref["type"] == "illustration":
             with open(ref["file_path"], "rb") as f:
                 result.append(f.read())

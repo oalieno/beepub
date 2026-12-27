@@ -17,7 +17,12 @@ from collections.abc import Callable, Iterator
 
 from app import errors
 from app.errors import BookFileError
-from app.services.archive_limits import UnpackedSize
+from app.services.archive_limits import (
+    MAX_PICTURE_SIZE,
+    ArchiveTooLargeError,
+    BookZip,
+    UnpackedSize,
+)
 from app.services.rar_headers import RAR4, RAR5, RarError, read_rar_headers
 
 logger = logging.getLogger(__name__)
@@ -71,14 +76,14 @@ def _unreadable(path: str, why: object) -> ComicError:
 
 def _read_zip(path: str, wanted: Callable[[str], bool]) -> Iterator[tuple[str, bytes]]:
     try:
-        with zipfile.ZipFile(path) as archive:
+        with BookZip(path) as archive:
             files = [f for f in archive.infolist() if not f.is_dir()]
             for file in sorted(files, key=lambda f: natural_key(f.filename)):
                 if not wanted(file.filename):
                     continue
                 if file.flag_bits & 0x1:
                     raise ComicError(errors.ARCHIVE_ENCRYPTED)
-                yield file.filename, archive.read(file)
+                yield file.filename, archive.read(file, limit=MAX_PICTURE_SIZE)
     except _ZIP_ERRORS as exc:
         raise _unreadable(path, exc) from exc
 
@@ -140,6 +145,8 @@ def _unpack(
                     if got < 0:  # a warning: a 7z file's checksum is wrong
                         raise _unreadable(path, f"{name} is damaged")
                     unpacked.add(got)
+                    if keep and contents.tell() + got > MAX_PICTURE_SIZE:
+                        raise ArchiveTooLargeError(f"{name}: over {MAX_PICTURE_SIZE}")
                     if keep:
                         contents.write(memoryview(buffer)[:got])
                 if not keep:

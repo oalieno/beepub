@@ -23,6 +23,7 @@ import uuid
 import warnings
 import zipfile
 from collections import OrderedDict
+from functools import partial
 
 import six
 
@@ -34,6 +35,8 @@ except ImportError:
 import sys as _sys
 
 from lxml import etree
+
+from app.services.archive_limits import MAX_PICTURE_SIZE, BookZip
 
 ebooklib = _sys.modules[__package__]  # reference package __init__ for ITEM_* constants
 from .utils import (
@@ -95,6 +98,8 @@ COVER_XML = six.b("""<?xml version="1.0" encoding="UTF-8"?>
 
 IMAGE_MEDIA_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/svg+xml"]
 
+MAX_ADDRESSES = 50_000_000  # characters, in one table of contents
+
 
 # TOC and navigation elements
 
@@ -151,6 +156,16 @@ class EpubItem(object):  # noqa: UP004
         self.manifest = manifest
 
         self.book = None
+
+    # BeePub: the content of an item that was read from a book is taken from
+    # its archive each time it is asked for. A book is not held in memory.
+    @property
+    def content(self):
+        return self._content() if callable(self._content) else self._content
+
+    @content.setter
+    def content(self, content):
+        self._content = content
 
     def get_id(self):
         """
@@ -620,10 +635,16 @@ class EpubSMIL(EpubItem):
 class EpubBook(object):  # noqa: UP004
     def __init__(self):
         self.EPUB_VERSION = None
+        self.archive = None
 
         self.reset()
 
         # we should have options here
+
+    def close(self):
+        # BeePub: the archive the items are read from.
+        if self.archive is not None:
+            self.archive.close()
 
     def reset(self):
         "Initialises all needed variables to default values"
@@ -1605,7 +1626,7 @@ class EpubReader(object):  # noqa: UP004
         self.file_name = epub_file_name
         self.book = EpubBook()
         self.zf = None
-        self._files = {}
+        self._files = set()
 
         self.opf_file = ""
         self.opf_dir = ""
@@ -1642,15 +1663,29 @@ class EpubReader(object):  # noqa: UP004
 
     def read_file(self, name):
         # Raises KeyError
-        name = zip_path.normpath(name)
-        # BeePub: read once, and held once, however many items name it.
-        if name not in self._files:
-            self._files[name] = self._read_from_zip(name)
-        return self._files[name]
+        return self.zf.read(self._real_name(name))
 
-    def _read_from_zip(self, name):
+    def file_to_read(self, name, limit=None):
+        # Raises KeyError
+        # BeePub: what gives the file's contents when it is called. The file
+        # is gone through here, once however many items name it: a damaged
+        # one fails the book now and not when it is needed.
+        # (One over a limit of its own fails only when it is asked for.)
+        name = self._real_name(name)
+        if not hasattr(self.zf, "pieces"):  # an unpacked book (Directory)
+            return partial(self.zf.read, name)
+        if name not in self._files:
+            for _ in self.zf.pieces(name):
+                pass
+            self._files.add(name)
+        return partial(self.zf.read, name, limit=limit)
+
+    def _real_name(self, name):
+        name = zip_path.normpath(name)
+        if not hasattr(self.zf, "getinfo"):  # an unpacked book (Directory)
+            return name
         try:
-            return self.zf.read(name)
+            return self.zf.getinfo(name).filename
         except KeyError:
             # BeePub: books made on case-insensitive file systems name
             # "Style/a.css" in the zip "style/a.css" in the OPF; readers
@@ -1658,7 +1693,7 @@ class EpubReader(object):  # noqa: UP004
             other = self._folded().get(name.lower())
             if other is None:
                 raise
-            return self.zf.read(other)
+            return other
 
     def _folded(self):
         if getattr(self, "_folded_names", None) is None:
@@ -1784,22 +1819,22 @@ class EpubReader(object):  # noqa: UP004
             if media_type == "application/x-dtbncx+xml":
                 ei = EpubNcx(uid=r.get("id"), file_name=unquote(r.get("href")))
 
-                ei.content = self.read_file(zip_path.join(self.opf_dir, ei.file_name))
+                ei.content = self.file_to_read(zip_path.join(self.opf_dir, ei.file_name))
             elif media_type == "application/smil+xml":
                 ei = EpubSMIL(uid=r.get("id"), file_name=unquote(r.get("href")))
 
-                ei.content = self.read_file(zip_path.join(self.opf_dir, ei.file_name))
+                ei.content = self.file_to_read(zip_path.join(self.opf_dir, ei.file_name))
             elif media_type == "application/xhtml+xml":
                 if "nav" in properties:
                     ei = EpubNav(uid=r.get("id"), file_name=unquote(r.get("href")))
 
-                    ei.content = self.read_file(
+                    ei.content = self.file_to_read(
                         zip_path.join(self.opf_dir, r.get("href"))
                     )
                 elif "cover" in properties:
                     ei = EpubCoverHtml()
 
-                    ei.content = self.read_file(
+                    ei.content = self.file_to_read(
                         zip_path.join(self.opf_dir, unquote(r.get("href")))
                     )
                 else:
@@ -1810,7 +1845,7 @@ class EpubReader(object):  # noqa: UP004
                     ei.media_type = media_type
                     ei.media_overlay = r.get("media-overlay", None)
                     ei.media_duration = r.get("duration", None)
-                    ei.content = self.read_file(
+                    ei.content = self.file_to_read(
                         zip_path.join(self.opf_dir, ei.get_name())
                     )
                     ei.properties = properties
@@ -1820,8 +1855,9 @@ class EpubReader(object):  # noqa: UP004
 
                     ei.media_type = media_type
                     if not self.options.get("ignore_images"):
-                        ei.content = self.read_file(
-                            zip_path.join(self.opf_dir, ei.get_name())
+                        ei.content = self.file_to_read(
+                            zip_path.join(self.opf_dir, ei.get_name()),
+                            limit=MAX_PICTURE_SIZE,
                         )
                 else:
                     ei = EpubImage()
@@ -1830,8 +1866,9 @@ class EpubReader(object):  # noqa: UP004
                     ei.file_name = unquote(r.get("href"))
                     ei.media_type = media_type
                     if not self.options.get("ignore_images"):
-                        ei.content = self.read_file(
-                            zip_path.join(self.opf_dir, ei.get_name())
+                        ei.content = self.file_to_read(
+                            zip_path.join(self.opf_dir, ei.get_name()),
+                            limit=MAX_PICTURE_SIZE,
                         )
                 ei.properties = properties
             else:
@@ -1842,7 +1879,7 @@ class EpubReader(object):  # noqa: UP004
                 ei.file_name = unquote(r.get("href"))
                 ei.media_type = media_type
 
-                ei.content = self.read_file(zip_path.join(self.opf_dir, ei.get_name()))
+                ei.content = self.file_to_read(zip_path.join(self.opf_dir, ei.get_name()))
 
             self.book.add_item(ei)
 
@@ -1886,6 +1923,18 @@ class EpubReader(object):  # noqa: UP004
                 return
             nav_node = _page_list[0]
 
+        # BeePub: every entry holds its whole address, folders and all. Of
+        # long ones a small file can have very many.
+        kept = 0
+
+        def address(href):
+            nonlocal kept
+            href = zip_path.normpath(zip_path.join(base_path, href))
+            kept += len(href)
+            if kept > MAX_ADDRESSES:
+                raise EpubException(-1, "The table of contents is too large")
+            return href
+
         def parse_list(list_node):
             items = []
 
@@ -1898,17 +1947,13 @@ class EpubReader(object):  # noqa: UP004
                     children = parse_list(sublist_node)
 
                     if link_node is not None and link_node.get("href"):
-                        href = zip_path.normpath(
-                            zip_path.join(base_path, link_node.get("href"))
-                        )
+                        href = address(link_node.get("href"))
                         items.append((Section(title, href=href), children))
                     else:
                         items.append((Section(title), children))
                 elif link_node is not None and link_node.get("href"):
                     title = link_node.text_content()
-                    href = zip_path.normpath(
-                        zip_path.join(base_path, link_node.get("href"))
-                    )
+                    href = address(link_node.get("href"))
 
                     items.append(Link(href, title))
 
@@ -2008,22 +2053,22 @@ class EpubReader(object):  # noqa: UP004
 
         if self.zf is None:
             try:
-                self.zf = zipfile.ZipFile(
-                    self.file_name,
-                    "r",
-                    compression=zipfile.ZIP_DEFLATED,
-                    allowZip64=True,
-                )
+                self.zf = BookZip(self.file_name)
             except zipfile.BadZipfile:
                 raise EpubException(0, "Bad Zip file")  # noqa: B904
             except zipfile.LargeZipFile:
                 raise EpubException(1, "Large Zip file")  # noqa: B904
 
-        # 1st check metadata
-        self._load_container()
-        self._load_opf_file()
+        # BeePub: open until the book is closed (EpubBook.close).
+        self.book.archive = self.zf
 
-        self.zf.close()
+        # 1st check metadata
+        try:
+            self._load_container()
+            self._load_opf_file()
+        except BaseException:
+            self.zf.close()
+            raise
 
 
 # WRITE
