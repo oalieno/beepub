@@ -6,27 +6,58 @@ KF8 is an EPUB in a Palm database, so that conversion is near lossless.
 An old MOBI7 book unpacks to one HTML file plus its images; that HTML is
 split on the page breaks and packed into an EPUB here. Print-replica
 (PDF-in-a-MOBI) and encrypted books are rejected.
+
+KindleUnpack trusts its input: a file made for it can keep it busy without
+end, or have it write a thousand times its own size. So all of this runs in a
+process of its own (``python -m app.services.mobi2epub``, see isolated.py),
+which reads the one file and writes to the one folder it is given.
 """
 
 from __future__ import annotations
 
-import contextlib
+import builtins
+import errno
 import io
+import logging
 import mimetypes
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import uuid
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 from lxml import etree, html
-from mobi.kindleunpack import unpackBook, unpackException
 
+from app.services.archive_limits import (
+    MAX_UNPACKED_ENTRY,
+    ArchiveTooLargeError,
+    UnpackedSize,
+)
+from app.services.isolated import limit_resources, run_isolated
 from app.services.markup import body_of
+
+logger = logging.getLogger(__name__)
+
+# Seconds. The largest upload there may be, 500 MB of pictures, takes half a
+# minute, on a slow machine a few times that. (And after this long nginx has
+# given up on the request.)
+_TIME_LIMIT = 300
+# What the process makes, in the folder it is given.
+_EPUB = "book.epub"
+
+# What the process says by its exit code. (Anything else is a crash.)
+_ENCRYPTED = 10
+_INVALID = 11
+_TOO_LARGE = 12
 
 
 class MobiError(ValueError):
@@ -38,34 +69,83 @@ class DrmProtectedError(MobiError):
 
 
 def convert_mobi_to_epub(src_path: str, out_path: str) -> None:
-    """Write the EPUB for the MOBI/AZW3 at ``src_path`` to ``out_path``."""
-    tmpdir = tempfile.mkdtemp(prefix="beepub-mobi-")
+    """Write the EPUB for the MOBI/AZW3 at ``src_path`` to ``out_path``.
+    Raises DrmProtectedError, ArchiveTooLargeError for a file that unpacks to
+    more than a book does, and MobiError for any other we cannot convert."""
+    with tempfile.TemporaryDirectory(
+        prefix="beepub-mobi-", ignore_cleanup_errors=True
+    ) as folder:
+        _run(str(Path(src_path).absolute()), folder)
+        shutil.move(os.path.join(folder, _EPUB), out_path)
+
+
+def _run(src_path: str, folder: str) -> None:
     try:
-        # KindleUnpack narrates on stdout; keep that out of the worker log.
-        with contextlib.redirect_stdout(io.StringIO()):
-            try:
-                unpackBook(src_path, tmpdir, epubver="A")
-            except unpackException as exc:
-                if "encrypted" in str(exc).lower():
-                    raise DrmProtectedError(str(exc)) from exc
-                raise MobiError(str(exc)) from exc
-            except Exception as exc:
-                # KindleUnpack trusts its input: garbage surfaces as
-                # struct/index errors rather than its own exception.
-                raise MobiError(f"Not a MOBI file: {exc}") from exc
-        kf8_dir = os.path.join(tmpdir, "mobi8")
-        if os.path.isdir(kf8_dir):
-            epubs = [n for n in os.listdir(kf8_dir) if n.endswith(".epub")]
-            if epubs:
-                _copy_kf8_epub(os.path.join(kf8_dir, epubs[0]), out_path)
-                return
-        mobi7_dir = os.path.join(tmpdir, "mobi7")
-        if os.path.exists(os.path.join(mobi7_dir, "book.html")):
-            pack_mobi7(mobi7_dir, out_path)
+        done = run_isolated(__name__, src_path, folder, timeout=_TIME_LIMIT)
+    except subprocess.TimeoutExpired as exc:
+        logger.warning("Gave up on %s after %d s", src_path, _TIME_LIMIT)
+        raise MobiError(f"Not converted in {_TIME_LIMIT} s") from exc
+    if done.returncode == 0:
+        return
+    said = done.stderr.decode(errors="replace")[-2000:].strip()
+    if done.returncode == _ENCRYPTED:
+        raise DrmProtectedError(said)
+    if done.returncode == _TOO_LARGE:
+        raise ArchiveTooLargeError(said)
+    if done.returncode != _INVALID:
+        logger.warning("Reading %s ended with %d: %s", src_path, done.returncode, said)
+    raise MobiError(said or f"Ended with {done.returncode}")
+
+
+# --- In the process -------------------------------------------------------
+
+
+def convert(src_path: str, folder: str) -> None:
+    """Unpack the MOBI into the folder, and make the EPUB there."""
+    from mobi.kindleunpack import unpackBook
+
+    unpacked = os.path.join(folder, "unpacked")
+    out_path = os.path.join(folder, _EPUB)
+    with _writing_counted():
+        unpackBook(src_path, unpacked, epubver="A")
+    kf8_dir = os.path.join(unpacked, "mobi8")
+    if os.path.isdir(kf8_dir):
+        epubs = [n for n in os.listdir(kf8_dir) if n.endswith(".epub")]
+        if epubs:
+            _copy_kf8_epub(os.path.join(kf8_dir, epubs[0]), out_path)
             return
-        raise MobiError("Not a text book (print replica or unknown layout)")
+    mobi7_dir = os.path.join(unpacked, "mobi7")
+    if os.path.exists(os.path.join(mobi7_dir, "book.html")):
+        pack_mobi7(mobi7_dir, out_path)
+        return
+    raise MobiError("Not a text book (print replica or unknown layout)")
+
+
+@contextmanager
+def _writing_counted() -> Iterator[None]:
+    """Holds what is written with ``open`` to the limits of an archive.
+
+    KindleUnpack writes out every record, and any number of them may be said
+    to be the same part of the file. The fonts among them are compressed."""
+    size = UnpackedSize()
+    plain_open = builtins.open
+
+    class Counted(io.BufferedWriter):
+        def write(self, data: bytes) -> int:
+            size.add(len(data))
+            return super().write(data)
+
+    def counted_open(file, mode="r", *args, **kwargs):
+        if mode != "wb":
+            return plain_open(file, mode, *args, **kwargs)
+        size.next_entry(0)
+        return Counted(io.FileIO(file, "w"))
+
+    builtins.open = counted_open
+    try:
+        yield
     finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+        builtins.open = plain_open
 
 
 _MOBI_UID_RE = re.compile(
@@ -350,3 +430,29 @@ def pack_mobi7(src_dir: str, out_path: str) -> None:
             zf.writestr(f"OEBPS/{href}", xhtml, compress_type=zipfile.ZIP_DEFLATED)
         for href, _ in images:
             zf.write(os.path.join(src_dir, href), f"OEBPS/{href}")
+
+
+def main() -> int:
+    from loguru import logger as unpacker_log
+    from mobi.kindleunpack import unpackException
+
+    limit_resources(file_size=MAX_UNPACKED_ENTRY)
+    unpacker_log.remove()  # It tells of every record.
+    try:
+        convert(*sys.argv[1:])
+    except Exception as exc:
+        # (Anything may go wrong with a file that is none: KindleUnpack looks
+        # at nothing before it uses it.)
+        print(f"{type(exc).__name__}: {str(exc)[:500]}", file=sys.stderr)
+        if isinstance(exc, unpackException) and "encrypted" in str(exc).lower():
+            return _ENCRYPTED
+        if isinstance(exc, (ArchiveTooLargeError, MemoryError)) or (
+            isinstance(exc, OSError) and exc.errno == errno.EFBIG
+        ):
+            return _TOO_LARGE
+        return _INVALID
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

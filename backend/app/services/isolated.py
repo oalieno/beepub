@@ -1,7 +1,8 @@
 """Running a parser of strangers' files in a process of its own.
 
-The libraries that read PDFs are large C++ programs. A file that breaks one,
-or that never ends, then costs a process and not the server.
+The libraries that read PDFs are large C++ programs, and the one that unpacks
+MOBI files trusts them in everything. A file that breaks one, or that never
+ends, then costs a process and not the server.
 """
 
 import os
@@ -30,7 +31,10 @@ def run_isolated(
     )
 
 
-def limit_resources() -> None:
-    """Called by the module, before it reads the file."""
+def limit_resources(*, file_size: int | None = None) -> None:
+    """Called by the module, before it reads the file. ``file_size`` is the
+    most that a file it writes may have."""
     resource.setrlimit(resource.RLIMIT_AS, (_MEMORY_LIMIT, _MEMORY_LIMIT))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if file_size is not None:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (file_size, file_size))
