@@ -2,7 +2,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,7 +11,7 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models.book import Book
 from app.models.bookshelf import Bookshelf, BookshelfBook
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.bookshelf import (
     BookshelfBookAdd,
     BookshelfCreate,
@@ -22,7 +22,12 @@ from app.schemas.bookshelf import (
     BookshelfUpdate,
 )
 from app.schemas.series import GroupedBook, GroupedItem, GroupedSeries
-from app.services.access import get_accessible_book, get_accessible_library
+from app.services.access import (
+    accessible_book_ids_select,
+    accessible_library_ids_select,
+    get_accessible_book,
+    get_accessible_library,
+)
 from app.services.series import (
     _hydrate_grouped_books,
     build_series_out,
@@ -31,6 +36,18 @@ from app.services.series import (
 )
 
 router = APIRouter(prefix="/api/bookshelves", tags=["bookshelves"])
+
+
+def _visible_members(user: User):
+    """A WHERE condition on the rows of a shelf: the books and series its
+    owner may see now. A row left out is not taken off the shelf, and shows
+    again when its library is opened to them again."""
+    if user.role == UserRole.admin:
+        return true()
+    return or_(
+        BookshelfBook.book_id.in_(accessible_book_ids_select(user)),
+        BookshelfBook.library_id.in_(accessible_library_ids_select(user)),
+    )
 
 
 @router.get("", response_model=list[BookshelfListOut])
@@ -53,7 +70,9 @@ async def list_bookshelves(
     # Batch query: book counts per shelf
     count_result = await db.execute(
         select(BookshelfBook.bookshelf_id, func.count())
-        .where(BookshelfBook.bookshelf_id.in_(shelf_ids))
+        .where(
+            BookshelfBook.bookshelf_id.in_(shelf_ids), _visible_members(current_user)
+        )
         .group_by(BookshelfBook.bookshelf_id)
     )
     counts = dict(count_result.all())
@@ -68,7 +87,10 @@ async def list_bookshelves(
                 BookshelfBook.series_key,
                 BookshelfBook.library_id,
             )
-            .where(BookshelfBook.bookshelf_id.in_(shelf_ids))
+            .where(
+                BookshelfBook.bookshelf_id.in_(shelf_ids),
+                _visible_members(current_user),
+            )
             .order_by(BookshelfBook.bookshelf_id, BookshelfBook.sort_order.asc())
         )
     ).all()
@@ -205,7 +227,7 @@ async def list_shelf_items(
     await _get_owned_shelf(shelf_id, current_user, db)
     result = await db.execute(
         select(BookshelfBook)
-        .where(BookshelfBook.bookshelf_id == shelf_id)
+        .where(BookshelfBook.bookshelf_id == shelf_id, _visible_members(current_user))
         .order_by(BookshelfBook.sort_order.asc())
     )
     rows = result.scalars().all()

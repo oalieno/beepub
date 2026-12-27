@@ -287,7 +287,8 @@ async def get_personalized_recommendations(
 ) -> list[dict]:
     """Personalized recommendations based on user's favorites and highly-rated books."""
     # Get seed books: favorites, books with reading activity, or highly-rated.
-    # Exclude only books explicitly rated < 4 (no rating = no opinion = include).
+    # Exclude only books explicitly rated < 4 (no rating = no opinion = include),
+    # and books the user may no longer see: a seed is named to them.
     seed_result = await db.execute(
         text("""
             SELECT book_id FROM user_book_interactions
@@ -298,10 +299,18 @@ async def get_personalized_recommendations(
                   OR rating >= 4
               )
               AND (rating IS NULL OR rating >= 4)
+              AND book_id IN (
+                  SELECT lb.book_id FROM library_books lb
+                  WHERE :is_admin = true
+                     OR lb.library_id NOT IN (
+                         SELECT library_id FROM user_library_exclusions
+                         WHERE user_id = :user_id
+                     )
+              )
             ORDER BY updated_at DESC
             LIMIT 10
         """),
-        {"user_id": str(user_id)},
+        {"user_id": str(user_id), "is_admin": is_admin},
     )
     seed_book_ids = [row[0] for row in seed_result.fetchall()]
 

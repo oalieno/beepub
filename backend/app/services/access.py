@@ -38,6 +38,15 @@ def accessible_libraries_condition(user: User):
     )
 
 
+def accessible_library_ids_select(user: User):
+    """SELECT of the ids of the libraries the user may see."""
+    stmt = select(Library.id)
+    cond = accessible_libraries_condition(user)
+    if cond is not True:
+        stmt = stmt.where(cond)
+    return stmt
+
+
 def accessible_book_ids_select(user: User):
     """SELECT of the ids of the books the user may see.
 
