@@ -12,7 +12,6 @@ cannot be read, a row that cannot be written or a commit that fails
 leaves nothing on disk.
 """
 
-import asyncio
 import logging
 import os
 import uuid
@@ -33,6 +32,7 @@ from app.services.archive_limits import ArchiveTooLargeError, refuse_oversized_z
 from app.services.background import enqueue_after_commit
 from app.services.book_files import book_files
 from app.services.comic2epub import convert_comic_to_epub
+from app.services.conversions import run_conversion
 from app.services.epub_parser import extract_cover, parse_epub_metadata
 from app.services.fb2epub import convert_fb2_to_epub
 from app.services.mobi2epub import DrmProtectedError, convert_mobi_to_epub
@@ -185,6 +185,32 @@ def _rejection(exc: Exception, recipe: _Recipe) -> HTTPException | None:
     return None
 
 
+def _read_upload(
+    recipe: _Recipe,
+    *,
+    original_path: str | None,
+    file_path: str,
+    contents: str,
+    cover_path: str | None,
+    hint: str,
+) -> tuple[bool | None, dict[str, Any], bool, str]:
+    """Convert the upload where that is needed, and read the book: whether it
+    is Simplified Chinese, its metadata, whether it has a cover (which is
+    written to ``cover_path``) and its digest."""
+    refuse_oversized_zip(original_path or file_path)
+    if recipe.convert and original_path:
+        recipe.convert(original_path, file_path, hint)
+    if contents != file_path:
+        make_page_epub(file_path, contents, hint)
+    if recipe.convert or contents != file_path:
+        # What came of it is read here, as an upload would be.
+        refuse_oversized_zip(contents)
+    simplified = _is_simplified(file_path) if recipe.script else None
+    metadata = parse_epub_metadata(contents)
+    cover_ok = cover_path is not None and extract_cover(contents, cover_path)
+    return simplified, metadata, cover_ok, compute_partial_md5(file_path)
+
+
 async def ingest_upload(
     file: UploadFile, user: User, lib_id: uuid.UUID | None, db: AsyncSession
 ) -> Book:
@@ -212,32 +238,15 @@ async def ingest_upload(
 
     await save_upload_file(file, original_path or file_path)
     try:
-        # Conversion and parsing are blocking zip/XML work — kept off the
-        # event loop (a bulk upload would otherwise stall every request).
-        await asyncio.to_thread(refuse_oversized_zip, original_path or file_path)
-        if recipe.convert:
-            await asyncio.to_thread(
-                recipe.convert,
-                original_path,
-                file_path,
-                Path(file.filename or "").stem,
-            )
-        if contents != file_path:
-            hint = Path(file.filename or "").stem
-            await asyncio.to_thread(make_page_epub, file_path, contents, hint)
-        if recipe.convert or contents != file_path:
-            # What came of it is read here, as an upload would be.
-            await asyncio.to_thread(refuse_oversized_zip, contents)
-        simplified = (
-            await asyncio.to_thread(_is_simplified, file_path)
-            if recipe.script
-            else None
+        simplified, metadata, cover_ok, digest = await run_conversion(
+            _read_upload,
+            recipe,
+            original_path=original_path,
+            file_path=file_path,
+            contents=contents,
+            cover_path=cover_path,
+            hint=Path(file.filename or "").stem,
         )
-        metadata = await asyncio.to_thread(parse_epub_metadata, contents)
-        cover_ok = bool(cover_path) and await asyncio.to_thread(
-            extract_cover, contents, cover_path
-        )
-        digest = await asyncio.to_thread(compute_partial_md5, file_path)
         size = os.path.getsize(file_path)
     except Exception as exc:
         rejection = _rejection(exc, recipe)

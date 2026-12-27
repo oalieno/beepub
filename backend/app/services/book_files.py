@@ -6,12 +6,14 @@ import fcntl
 import logging
 import os
 import uuid
+from collections.abc import Callable
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.book import Book
 from app.models.book_text import BookTextChunk
+from app.services.conversions import run_conversion
 from app.services.pdf_pages import PdfError, is_current, make_page_epub
 from app.services.pdf_reading import make_reading_copy, mark_read
 from app.services.storage import get_page_epub_path, get_reading_pdf_path
@@ -62,20 +64,26 @@ async def contents_epub(book: Book, *, current: bool = False) -> str:
         return path
     # The reader asks for many parts of a book at once: they wait for one
     # and the same making of it, which goes on should a request be dropped.
-    making = _being_made.get(path)
-    if making is None:
-        title = book.display_title or ""
-        making = asyncio.create_task(
-            asyncio.to_thread(make_pages, book.file_path, path, title)
-        )
-        _being_made[path] = making
-        making.add_done_callback(lambda _: _being_made.pop(path, None))
+    title = book.display_title or ""
+    making = _make_once(path, make_pages, book.file_path, path, title)
     if current or not exists:
         await asyncio.shield(making)
     return path
 
 
 _being_made: dict[str, asyncio.Task[None]] = {}
+
+
+def _make_once(path: str, make: Callable[..., None], *args: str) -> asyncio.Task[None]:
+    """The making of the file at ``path``: begun now, unless it is under way."""
+    making = _being_made.get(path)
+    if making is None:
+        making = asyncio.create_task(run_conversion(make, *args))
+        _being_made[path] = making
+        making.add_done_callback(lambda _: _being_made.pop(path, None))
+    return making
+
+
 # Page EPUBs of an earlier make that could not be made again. The book is
 # read from them as before, and it is not tried on every request.
 _left_as_they_are: set[str] = set()
@@ -107,7 +115,7 @@ async def reading_pdf(book: Book) -> str:
     book's file when there can be none."""
     path = get_reading_pdf_path(book.id)
     if not os.path.exists(path):
-        await asyncio.to_thread(make_reading_copy, book.file_path, path)
+        await asyncio.shield(_make_once(path, make_reading_copy, book.file_path, path))
     mark_read(path)
     return path if os.path.getsize(path) else book.file_path
 

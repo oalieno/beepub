@@ -21,6 +21,7 @@ from app.services.book_files import (
     invalidate_derived_text,
     made_from_pdf,
 )
+from app.services.conversions import run_conversion
 from app.services.partial_md5 import compute_partial_md5
 from app.services.pdf_pages import make_page_epub
 from app.services.storage import (
@@ -277,7 +278,7 @@ def _calibre_metadata(book: CalibreBookInfo) -> dict[str, Any]:
 
 async def _make_page_epub(book: CalibreBookInfo, book_id: uuid.UUID) -> str:
     path = get_page_epub_path(book_id)
-    await asyncio.to_thread(make_page_epub, book.file_path, path, book.title)
+    await run_conversion(make_page_epub, book.file_path, path, book.title)
     return path
 
 

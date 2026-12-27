@@ -17,7 +17,7 @@ import zlib
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -64,6 +64,7 @@ from app.services.book_files import (
     reading_pdf,
     require_book_file,
 )
+from app.services.conversions import run_conversion
 from app.services.epub_pages import read_page_manifest
 from app.services.epub_parser import parse_epub_metadata
 from app.services.images import open_image
@@ -86,6 +87,7 @@ from app.services.storage import (
     save_cover_bytes,
 )
 from app.services.zh_epub import (
+    ConvertedBook,
     Quote,
     convert_epub,
     convert_highlight,
@@ -198,7 +200,7 @@ async def preview_book_zh(
     under both modes (none when nothing would change), and how many
     highlights — every reader's, since the file is shared — go along."""
     book = await _convertible_book(book_id, current_user, db)
-    segments = await asyncio.to_thread(preview, book.file_path)
+    segments = await run_conversion(preview, book.file_path)
     count = await db.scalar(
         select(func.count()).select_from(_live_highlights(book.id).subquery())
     )
@@ -208,6 +210,13 @@ async def preview_book_zh(
         else None,
         highlights=count or 0,
     )
+
+
+def _convert_to(
+    file_path: str, tmp_path: str, mode: str
+) -> tuple[ConvertedBook, dict[str, Any]]:
+    result = convert_epub(file_path, tmp_path, mode)
+    return result, parse_epub_metadata(tmp_path)
 
 
 @router.post("/{book_id}/zh-conversion", response_model=BookOut)
@@ -230,8 +239,9 @@ async def convert_book_zh(
     file_path = book.file_path
     tmp_path = f"{file_path}.{uuid.uuid4().hex}.tmp"
     try:
-        result = await asyncio.to_thread(convert_epub, file_path, tmp_path, body.mode)
-        metadata = await asyncio.to_thread(parse_epub_metadata, tmp_path)
+        result, metadata = await run_conversion(
+            _convert_to, file_path, tmp_path, body.mode
+        )
     except Exception:
         logger.exception("Conversion failed: %s", book.id)
         delete_file(tmp_path)
@@ -342,6 +352,10 @@ async def get_book_content(
         "Content-Security-Policy": "sandbox",
         "X-Content-Type-Options": "nosniff",
     }
+    if book.format == "pdf":
+        # What it is read from may have to be made first. (That can take
+        # minutes, and the connections to the database are for everyone.)
+        await db.commit()
     if book.format == "pdf" and path == PDF_ENTRY:
         # In parts, as the reader asks for them.
         return FileResponse(

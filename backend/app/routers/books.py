@@ -83,6 +83,9 @@ async def upload_book(
         raise errors.UPLOAD_FORMAT(status_code=400)
 
     lib_id = await validate_upload_library(library_id, current_user, db)
+    # (Nothing to write yet: it gives back the connection to the database,
+    # and the upload may wait for others.)
+    await db.commit()
     book = await ingest_upload(file, current_user, lib_id, db)
     await commit_ingested(db, [book])
     return book
