@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import Capacitor
 
 @UIApplicationMain
@@ -119,5 +120,93 @@ enum OpenedBooks {
             try? fm.removeItem(at: url)
         }
         return true
+    }
+}
+
+// MARK: - The app's page and a book's
+
+/// Main.storyboard's view controller: Capacitor's, with `FrameGuard` between
+/// it and the web view.
+class BridgeViewController: CAPBridgeViewController {
+    private var frameGuard: FrameGuard?
+
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        // (Stops here if a new version of Capacitor is built another way:
+        // look at what WebViewDelegationHandler does by then.)
+        guard let webView, let handler = (bridge as? CapacitorBridge)?.webViewDelegationHandler,
+              webView.navigationDelegate === handler, webView.uiDelegate === handler else {
+            fatalError("Capacitor's web view is not set up as FrameGuard expects")
+        }
+        let frameGuard = FrameGuard(handler)
+        let messages = webView.configuration.userContentController
+        messages.removeScriptMessageHandler(forName: "bridge")
+        messages.add(frameGuard, name: "bridge")
+        webView.navigationDelegate = frameGuard
+        webView.uiDelegate = frameGuard
+        self.frameGuard = frameGuard
+    }
+}
+
+/// Lets only the app's own page ask for what is native. Capacitor takes a
+/// message from any frame, and the reader shows a book's page in one: whatever
+/// ran there would have the plugins, and with them the login and the files.
+/// Nor does a frame go anywhere but to the page of a book.
+///
+/// All else goes to Capacitor's own handler as before.
+class FrameGuard: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+    private let handler: WebViewDelegationHandler
+
+    init(_ handler: WebViewDelegationHandler) {
+        self.handler = handler
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || handler.responds(to: selector)
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        handler.responds(to: selector) ? handler : super.forwardingTarget(for: selector)
+    }
+
+    private func isApp(_ frame: WKFrameInfo) -> Bool {
+        guard frame.isMainFrame, let app = handler.bridge?.config.serverURL else { return false }
+        let origin = frame.securityOrigin
+        return origin.protocol == app.scheme && origin.host == app.host && origin.port == app.port ?? 0
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard isApp(message.frameInfo) else {
+            NSLog("BeePub: a message from another frame was dropped")
+            return
+        }
+        handler.userContentController(controller, didReceive: message)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let frame = action.targetFrame, !frame.isMainFrame,
+           !["blob", "about"].contains(action.request.url?.scheme?.lowercased()) {
+            decisionHandler(.cancel)
+            return
+        }
+        handler.webView(webView, decidePolicyFor: action, decisionHandler: decisionHandler)
+    }
+
+    /// (Capacitor answers some prompts itself, with the app's cookies.)
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        guard isApp(frame) else {
+            completionHandler(nil)
+            return
+        }
+        handler.webView(webView, runJavaScriptTextInputPanelWithPrompt: prompt, defaultText: defaultText,
+                        initiatedByFrame: frame, completionHandler: completionHandler)
+    }
+
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(isApp(frame) ? .grant : .deny)
     }
 }
