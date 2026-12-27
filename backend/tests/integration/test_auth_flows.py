@@ -108,10 +108,11 @@ async def test_guessing_an_account_s_password_is_cut_off(admin_client):
         assert (await login("stale-password")).status_code == 401
     assert (await login(ADMIN_CREDENTIALS["password"])).status_code == 200
 
-    # Different values, one after another, are guessing.
-    for n in range(10):
+    # Different values, one after another, are guessing: ten, the old one
+    # included.
+    for n in range(9):
         assert (await login(f"guess-{n}")).status_code == 401
-    assert (await login("guess-10")).status_code == 429
+    assert (await login("guess-9")).status_code == 429
     assert (await login(ADMIN_CREDENTIALS["password"])).status_code == 429
 
     # The same count holds at OPDS, which checks the same password.

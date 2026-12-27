@@ -3963,6 +3963,8 @@ export interface components {
             can_download: boolean;
             /** Can Upload */
             can_upload: boolean;
+            /** Device Token */
+            device_token: string;
             /** Id */
             id: string;
             /** Is Active */

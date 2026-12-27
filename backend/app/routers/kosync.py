@@ -22,7 +22,6 @@ device "BeePub Web"; otherwise the device record is returned verbatim and
 KOReader-to-KOReader sync stays byte-exact.
 """
 
-import asyncio
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
@@ -40,17 +39,13 @@ from app.models.book import Book
 from app.models.kosync import KosyncProgress
 from app.models.reading import UserBookInteraction
 from app.models.user import User
-from app.services import login_throttle
+from app.services import passwords
 from app.services.access import accessible_book_ids_select
-from app.services.auth import verify_password
-from app.services.credential_cache import CredentialCache
 from app.services.kosync_bridge import (
     bridge_kosync_percentage,
 )
 
 router = APIRouter(tags=["kosync"], max_body_size=body_limits.SMALL)
-
-_credential_cache = CredentialCache()
 
 
 async def get_kosync_user(
@@ -62,33 +57,10 @@ async def get_kosync_user(
     if not username or not key:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
 
-    cache_key = CredentialCache.key(username, key)
-    cached_id = _credential_cache.get(cache_key)
-    user: User | None = None
-    if cached_id is not None:
-        result = await db.execute(select(User).where(User.id == cached_id))
-        user = result.scalar_one_or_none()
-        if user is None:
-            _credential_cache.invalidate(cache_key)
-
+    # (No key hash yet = the user never logged in since kosync support
+    # landed, and no key is right; the web login derives and stores it.)
+    user = await passwords.account_for_e_reader(request, db, username, key, key=True)
     if user is None:
-        if login_throttle.refused(username, key):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-        result = await db.execute(select(User).where(User.username == username))
-        user = result.scalar_one_or_none()
-        # No key hash yet = the user never logged in since kosync support
-        # landed; the web login derives and stores it.
-        if (
-            user is None
-            or user.kosync_key_hash is None
-            or not await asyncio.to_thread(verify_password, key, user.kosync_key_hash)
-        ):
-            login_throttle.record_wrong(username, key)
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-        _credential_cache.put(cache_key, user.id)
-
-    if not user.is_active:
-        _credential_cache.invalidate(cache_key)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
     return user
 

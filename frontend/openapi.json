@@ -4119,6 +4119,10 @@
             "title": "Can Upload",
             "type": "boolean"
           },
+          "device_token": {
+            "title": "Device Token",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4145,14 +4149,15 @@
           }
         },
         "required": [
+          "access_token",
+          "refresh_token",
+          "device_token",
           "id",
           "username",
           "role",
           "is_active",
           "can_download",
-          "can_upload",
-          "access_token",
-          "refresh_token"
+          "can_upload"
         ],
         "title": "LoginResponse",
         "type": "object"

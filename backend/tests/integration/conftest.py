@@ -152,9 +152,10 @@ async def clean_state(database: list[str]):
     the loop they were created on.
     """
     from app.database import engine
-    from app.services import login_throttle
+    from app.services import login_throttle, passwords
 
-    login_throttle._wrong.clear()
+    login_throttle.forget_everything()
+    passwords.forget_e_readers()
 
     tables = ", ".join(f'"{name}"' for name in database)
     async with engine.begin() as conn:

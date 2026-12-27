@@ -5,7 +5,6 @@ cookie/bearer login flow, so this router has its own auth dependency. All
 hrefs are absolute paths; clients resolve them against the catalog's host.
 """
 
-import asyncio
 import base64
 import binascii
 import os
@@ -25,15 +24,13 @@ from app.database import get_db
 from app.models.book import Book
 from app.models.library import Library, LibraryBook
 from app.models.user import User, UserRole
-from app.services import login_throttle
+from app.services import passwords
 from app.services.access import (
     accessible_book_ids_select,
     accessible_libraries_condition,
 )
-from app.services.auth import verify_password
 from app.services.book_files import file_type
 from app.services.book_search import tiered_book_search
-from app.services.credential_cache import CredentialCache
 
 # Mounted twice in main.py: /opds (the e-reader convention) and /api/opds
 # (compatibility alias). Feed hrefs follow the prefix the request came in on.
@@ -55,8 +52,6 @@ THUMBNAIL_REL = "http://opds-spec.org/image/thumbnail"
 
 
 # --- HTTP Basic auth -------------------------------------------------------
-
-_credential_cache = CredentialCache()
 
 
 def _unauthorized() -> HTTPException:
@@ -82,32 +77,8 @@ async def get_opds_user(
     if not sep or not username or not password:
         raise _unauthorized()
 
-    cache_key = CredentialCache.key(username, password)
-    cached_id = _credential_cache.get(cache_key)
-    user: User | None = None
-    if cached_id is not None:
-        result = await db.execute(select(User).where(User.id == cached_id))
-        user = result.scalar_one_or_none()
-        if user is None:
-            # The cached account is gone; fall through to a fresh
-            # verification (the same username may exist under a new id).
-            _credential_cache.invalidate(cache_key)
-
+    user = await passwords.account_for_e_reader(request, db, username, password)
     if user is None:
-        if login_throttle.refused(username, password):
-            raise _unauthorized()
-        result = await db.execute(select(User).where(User.username == username))
-        user = result.scalar_one_or_none()
-        # bcrypt off the event loop — covers arrive in concurrent bursts.
-        if user is None or not await asyncio.to_thread(
-            verify_password, password, user.password_hash
-        ):
-            login_throttle.record_wrong(username, password)
-            raise _unauthorized()
-        _credential_cache.put(cache_key, user.id)
-
-    if not user.is_active:
-        _credential_cache.invalidate(cache_key)
         raise _unauthorized()
     return user
 

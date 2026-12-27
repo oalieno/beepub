@@ -32,8 +32,10 @@ class Settings(BaseSettings):
     # Demo-instance login hint, shown on the login page when demo_mode is
     # on. The flag grants no access by itself: no account is created and no
     # auth is bypassed — the operator creates the demo account manually and
-    # chooses to publish its credentials here. It also locks the demo
-    # account's password so visitors can't lock each other out.
+    # chooses to publish its credentials here.
+    #
+    # Visitors cannot lock each other out: the demo account's password
+    # cannot be changed, and it is let in whatever others have tried.
     demo_mode: bool = False
     demo_username: str = "demo"
     demo_password: str = ""

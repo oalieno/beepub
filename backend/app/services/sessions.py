@@ -70,13 +70,16 @@ async def touch(db: AsyncSession, session: UserSession, *, force: bool = False) 
     await db.commit()
 
 
-async def end_session(db: AsyncSession, session_id: str | None) -> None:
-    """End one login (the caller commits). Unknown ids are ignored."""
+async def end_session(db: AsyncSession, session_id: str | None) -> uuid.UUID | None:
+    """End one login (the caller commits), and say whose it was. Unknown
+    ids are ignored."""
     try:
         sid = uuid.UUID(str(session_id))
     except ValueError:
-        return
-    await db.execute(delete(UserSession).where(UserSession.id == sid))
+        return None
+    return await db.scalar(
+        delete(UserSession).where(UserSession.id == sid).returning(UserSession.user_id)
+    )
 
 
 async def end_other_sessions(

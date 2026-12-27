@@ -6,7 +6,6 @@ import uuid
 
 import pytest
 
-from app.services import login_throttle
 from app.services.storage import MAX_COVER_DOWNLOAD_SIZE
 from tests.factories.epub import build_epub
 from tests.integration.conftest import USER_CREDENTIALS
@@ -175,8 +174,6 @@ async def test_a_name_too_long_to_be_an_account_is_a_wrong_password(
 ):
     wrong = {**USER_CREDENTIALS, "password": "not-the-password"}
     known = await client.post("/api/auth/login", data=wrong)
-    login_throttle._wrong.clear()
     long = await client.post("/api/auth/login", data={**wrong, "username": "a" * 51})
     assert (long.status_code, long.json()) == (known.status_code, known.json())
     assert long.status_code == 401
-    assert not login_throttle._wrong

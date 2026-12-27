@@ -42,7 +42,18 @@ class UpdateUsernameRequest(BaseModel):
         return stripped
 
 
-class LoginResponse(BaseModel):
+class NewLogin(BaseModel):
+    """What the device that has just signed in keeps. A browser has the
+    same in its cookies."""
+
+    access_token: str
+    refresh_token: str
+    # Kept when signing out, and sent (X-Device-Token) when signing in to
+    # this account again: guesses made elsewhere do not lock this device.
+    device_token: str
+
+
+class LoginResponse(NewLogin):
     id: str
     username: str
     role: UserRole
@@ -53,8 +64,6 @@ class LoginResponse(BaseModel):
     can_download: bool
     can_upload: bool
     is_demo: bool = False
-    access_token: str
-    refresh_token: str
 
 
 class RefreshResponse(BaseModel):

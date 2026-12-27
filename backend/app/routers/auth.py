@@ -1,3 +1,4 @@
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -10,25 +11,25 @@ from app import body_limits, errors
 from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
+from app.models.session import UserSession
 from app.models.user import User, UserRole
 from app.rate_limit import limiter
 from app.schemas.auth import (
-    MAX_USERNAME_LENGTH,
     ChangePasswordRequest,
     LoginResponse,
+    NewLogin,
     RefreshResponse,
     RegisterRequest,
     UpdateUsernameRequest,
 )
 from app.schemas.user import UserOut
-from app.services import login_throttle, sessions
+from app.services import passwords, sessions
 from app.services.auth import (
     create_access_token,
+    create_device_token,
     decode_token,
-    derive_kosync_key_hash,
-    hash_password,
+    device_named_by,
     issue_tokens,
-    verify_password,
 )
 from app.services.settings import get_setting
 
@@ -45,6 +46,15 @@ REFRESH_COOKIE_PATH = "/"
 LEGACY_REFRESH_COOKIE_PATH = "/api/auth"
 # As long as a browser will keep a cookie. Each refresh sets it again.
 REFRESH_COOKIE_MAX_AGE = 400 * 24 * 60 * 60
+# Says that this browser has signed in to an account before (services/
+# login_throttle.py). One for each account, and only for these routes.
+DEVICE_COOKIE_PATH = "/api/auth"
+DEVICE_COOKIE_MAX_AGE = 400 * 24 * 60 * 60
+
+
+def _is_demo(user: User) -> bool:
+    """Whether this is the account that a demo's visitors share."""
+    return settings.demo_mode and user.username == settings.demo_username
 
 
 def _cookie_secure(request: Request) -> bool:
@@ -78,6 +88,52 @@ def _set_refresh_cookie(response: Response, token: str, secure: bool) -> None:
         samesite="lax",
         max_age=REFRESH_COOKIE_MAX_AGE,
         path=REFRESH_COOKIE_PATH,
+    )
+
+
+def _device_cookie(user_id: uuid.UUID) -> str:
+    return f"device_{user_id.hex[:12]}"
+
+
+def _set_device_cookie(
+    response: Response, user_id: uuid.UUID, token: str, secure: bool
+) -> None:
+    response.set_cookie(
+        key=_device_cookie(user_id),
+        value=token,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        max_age=DEVICE_COOKIE_MAX_AGE,
+        path=DEVICE_COOKIE_PATH,
+    )
+
+
+def _known_device(request: Request, user_id: uuid.UUID) -> str | None:
+    """The device this is, if it has signed in to this account before. The
+    app says so in a header, a browser in a cookie."""
+    token = request.headers.get("X-Device-Token") or request.cookies.get(
+        _device_cookie(user_id)
+    )
+    return device_named_by(token, user_id)
+
+
+def _start_login(
+    request: Request, response: Response, user: User, session: UserSession
+) -> NewLogin:
+    """What the device that signed in is given: its tokens, as cookies for
+    a browser and in the answer for the app."""
+    access_token, refresh_token = issue_tokens(user.id, session.id)
+    device_token = create_device_token(user.id)
+    secure = _cookie_secure(request)
+    _set_access_cookie(response, access_token, secure)
+    _set_refresh_cookie(response, refresh_token, secure)
+    if not _is_demo(user):  # (everyone's, and never locked)
+        _set_device_cookie(response, user.id, device_token, secure)
+    return NewLogin(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        device_token=device_token,
     )
 
 
@@ -142,10 +198,11 @@ async def register(
     if existing.scalar_one_or_none():
         raise errors.USERNAME_EXISTS(status_code=400)
 
+    password_hash, kosync_key_hash = await passwords.hashes_of(db, body.password)
     user = User(
         username=body.username,
-        password_hash=hash_password(body.password),
-        kosync_key_hash=derive_kosync_key_hash(body.password),
+        password_hash=password_hash,
+        kosync_key_hash=kosync_key_hash,
         role=role,
     )
     db.add(user)
@@ -163,36 +220,36 @@ async def login(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     invalid = errors.INVALID_CREDENTIALS()
-    if len(form_data.username) > MAX_USERNAME_LENGTH:
-        # No account has such a name; nothing to look up, or to count.
-        raise invalid
-    if login_throttle.locked(form_data.username):
+    username, password = form_data.username, form_data.password
+    user = await passwords.find_account(db, username)
+    device = _known_device(request, user.id) if user else None
+    answer = await passwords.check(db, user, username, password, device=device)
+    if answer is passwords.Answer.LOCKED:
         raise errors.TOO_MANY_ATTEMPTS()
-    if login_throttle.refused(form_data.username, form_data.password):
+    if user is None or answer is passwords.Answer.WRONG:
         raise invalid
-    result = await db.execute(select(User).where(User.username == form_data.username))
-    user = result.scalar_one_or_none()
-    if not user or not verify_password(form_data.password, user.password_hash):
-        login_throttle.record_wrong(form_data.username, form_data.password)
-        raise invalid
-    login_throttle.record_right(form_data.username)
-    if not user.is_active:
-        raise errors.ACCOUNT_DISABLED()
 
     # Accounts that predate kosync support get their sync key on first
     # login — the only later moment the plaintext is available.
+    kosync_key_hash = None
     if user.kosync_key_hash is None:
-        user.kosync_key_hash = derive_kosync_key_hash(form_data.password)
-        await db.commit()
+        kosync_key_hash = await passwords.kosync_key_hash_of(db, password)
 
+    # Still the password? It may have been changed while it was checked,
+    # and that ended every login there was: this one must not come after.
+    if not await passwords.unchanged(
+        db, user, lock="change" if kosync_key_hash else "share"
+    ):
+        raise invalid
+    if not user.is_active:
+        raise errors.ACCOUNT_DISABLED()
+    if kosync_key_hash:
+        user.kosync_key_hash = kosync_key_hash
     session = await sessions.open_session(
         db, user.id, request.headers.get("User-Agent")
     )
     await db.commit()
-    access_token, refresh_token = issue_tokens(user.id, session.id)
-    secure = _cookie_secure(request)
-    _set_access_cookie(response, access_token, secure)
-    _set_refresh_cookie(response, refresh_token, secure)
+    login = _start_login(request, response, user, session)
     return LoginResponse(
         id=str(user.id),
         username=user.username,
@@ -200,9 +257,8 @@ async def login(
         is_active=user.is_active,
         can_download=user.can_download,
         can_upload=user.can_upload,
-        is_demo=bool(settings.demo_mode and user.username == settings.demo_username),
-        access_token=access_token,
-        refresh_token=refresh_token,
+        is_demo=_is_demo(user),
+        **login.model_dump(),
     )
 
 
@@ -282,8 +338,13 @@ async def logout(
     for raw in candidates:
         payload = decode_token(raw) if raw else None
         if payload and payload.get("sid"):
-            await sessions.end_session(db, payload["sid"])
+            ended = await sessions.end_session(db, payload["sid"])
             await db.commit()
+            unknown = ended is not None and not _known_device(request, ended)
+            if unknown and not settings.demo_mode:
+                # A login from before devices were told apart.
+                token = create_device_token(ended)
+                _set_device_cookie(response, ended, token, _cookie_secure(request))
             break
     _clear_auth_cookies(response, _cookie_secure(request))
     return {"ok": True}
@@ -298,7 +359,7 @@ async def update_username(
     # Renaming the shared demo account would break the published
     # credentials for everyone until the next data reset (same reasoning
     # as the change-password guard below).
-    if settings.demo_mode and current_user.username == settings.demo_username:
+    if _is_demo(current_user):
         raise HTTPException(
             status_code=403,
             detail="The demo account's username cannot be changed",
@@ -332,14 +393,28 @@ async def change_password(
     except the one doing the changing."""
     # Visitors share the demo account; letting one change the password
     # would lock everyone else out until the next data reset.
-    if settings.demo_mode and current_user.username == settings.demo_username:
+    if _is_demo(current_user):
         raise HTTPException(
             status_code=403, detail="The demo account's password cannot be changed"
         )
-    if not verify_password(body.current_password, current_user.password_hash):
+    # (Counted for this login by itself: strangers cannot keep the account's
+    # owner from changing the password.)
+    answer = await passwords.check(
+        db,
+        current_user,
+        current_user.username,
+        body.current_password,
+        device=f"login {request.state.session_id}",
+    )
+    if answer is passwords.Answer.LOCKED:
+        raise errors.TOO_MANY_ATTEMPTS()
+    if answer is passwords.Answer.WRONG:
         raise errors.WRONG_PASSWORD()
-    current_user.password_hash = hash_password(body.new_password)
-    current_user.kosync_key_hash = derive_kosync_key_hash(body.new_password)
+    password_hash, kosync_key_hash = await passwords.hashes_of(db, body.new_password)
+    if not await passwords.unchanged(db, current_user, lock="change"):
+        raise errors.WRONG_PASSWORD()  # changed elsewhere meanwhile
+    current_user.password_hash = password_hash
+    current_user.kosync_key_hash = kosync_key_hash
     await sessions.end_other_sessions(
         db, current_user.id, keep=request.state.session_id
     )

@@ -24,11 +24,7 @@ from app.schemas.user import (
     UserUpdatePermissions,
     UserUpdateRole,
 )
-from app.services import sessions
-from app.services.auth import (
-    derive_kosync_key_hash,
-    hash_password,
-)
+from app.services import passwords, sessions
 from app.services.calibre import (
     _count_calibre_books,
     copy_in_progress,
@@ -75,10 +71,11 @@ async def create_user(
     existing = await db.execute(select(User).where(User.username == body.username))
     if existing.scalar_one_or_none():
         raise errors.USERNAME_EXISTS()
+    password_hash, kosync_key_hash = await passwords.hashes_of(db, body.password)
     user = User(
         username=body.username,
-        password_hash=hash_password(body.password),
-        kosync_key_hash=derive_kosync_key_hash(body.password),
+        password_hash=password_hash,
+        kosync_key_hash=kosync_key_hash,
         role=UserRole.user,
     )
     db.add(user)
@@ -129,12 +126,16 @@ async def reset_user_password(
     current_user: Annotated[User, Depends(require_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    result = await db.execute(select(User).where(User.id == user_id))
+    if await db.scalar(select(User.id).where(User.id == user_id)) is None:
+        raise errors.USER_NOT_FOUND()
+    hashes = await passwords.hashes_of(db, body.new_password)
+    result = await db.execute(
+        select(User).where(User.id == user_id).with_for_update(key_share=True)
+    )
     user = result.scalar_one_or_none()
     if not user:
         raise errors.USER_NOT_FOUND()
-    user.password_hash = hash_password(body.new_password)
-    user.kosync_key_hash = derive_kosync_key_hash(body.new_password)
+    user.password_hash, user.kosync_key_hash = hashes
     # A reset is what an admin does for a lost or stolen password: the
     # logins made with the old one end with it.
     await sessions.end_other_sessions(db, user.id)
