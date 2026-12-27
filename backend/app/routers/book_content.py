@@ -5,6 +5,7 @@ Same ``/api/books`` prefix as the rest (the URLs predate the split).
 """
 
 import asyncio
+import io
 import logging
 import mimetypes
 import os
@@ -65,6 +66,7 @@ from app.services.book_files import (
 )
 from app.services.epub_pages import read_page_manifest
 from app.services.epub_parser import parse_epub_metadata
+from app.services.images import open_image
 from app.services.ingest import (
     require_upload_permission,
 )
@@ -552,7 +554,7 @@ async def update_book_cover(
         raise blocked_error(exc) from None
     if not downloaded:
         raise HTTPException(status_code=502, detail="Cover download failed")
-    place_cover(tmp, dest)
+    await asyncio.to_thread(place_cover, tmp, dest)
     book.cover_path = dest
     # Same path as the old cover: bump the stamp the cover URL is keyed
     # on, or browsers keep showing the cached image.
@@ -560,6 +562,14 @@ async def update_book_cover(
     await db.commit()
     await db.refresh(book)
     return book
+
+
+def _save_cover(data: bytes, path: str) -> bool:
+    try:
+        open_image(io.BytesIO(data)).close()
+    except Exception:  # Not a picture, or one too large to decode.
+        return False
+    return save_cover_bytes(data, path)
 
 
 @router.post(
@@ -583,9 +593,9 @@ async def upload_book_cover(
         raise HTTPException(status_code=413, detail="Cover image too large")
     dest = get_cover_path(book_id)
     tmp = f"{dest}.tmp-{uuid.uuid4().hex[:8]}"
-    if not save_cover_bytes(data, tmp):
+    if not await asyncio.to_thread(_save_cover, data, tmp):
         raise HTTPException(status_code=422, detail="Not a decodable image")
-    place_cover(tmp, dest)
+    await asyncio.to_thread(place_cover, tmp, dest)
     book.cover_path = dest
     # Same path as the old cover: bump the stamp the cover URL is keyed
     # on, or browsers keep showing the cached image.

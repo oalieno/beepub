@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import uuid
@@ -57,7 +58,7 @@ async def _run_generate_illustration(
             )
             ill_row = ill_result.one_or_none()
 
-        ref_bytes = _load_reference_images(reference_images)
+        ref_bytes = await asyncio.to_thread(_load_reference_images, reference_images)
         image_bytes, usage = await generate_illustration(
             text,
             style_prompt,

@@ -22,10 +22,11 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from lxml import etree
-from PIL import Image, UnidentifiedImageError
+from PIL import UnidentifiedImageError
 
 from app import errors
 from app.services.comic_archive import ComicError, natural_key, read_files
+from app.services.images import image_size
 
 PAGE_IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp"})
 
@@ -101,11 +102,10 @@ def _is_page(name: str) -> bool:
     return posixpath.splitext(name)[1].lower() in PAGE_IMAGE_EXTS
 
 
-def image_size(data: bytes) -> tuple[int, int] | None:
+def _page_size(data: bytes) -> tuple[int, int] | None:
     """Pixel size from the image header, or None when Pillow can't read it."""
     try:
-        with Image.open(io.BytesIO(data)) as im:
-            return im.size
+        return image_size(io.BytesIO(data))
     except (UnidentifiedImageError, OSError, ValueError):
         return None
 
@@ -170,7 +170,7 @@ def _copy_images(src_path: str, zf: zipfile.ZipFile) -> tuple[ComicInfo, list[_P
         if _is_comic_info(name):
             info = info or read_comic_info(data)
             continue
-        size = image_size(data)
+        size = _page_size(data)
         if size is None:
             continue
         ext = posixpath.splitext(name)[1].lower()

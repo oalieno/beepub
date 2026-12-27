@@ -1,9 +1,11 @@
+import asyncio
 import base64
 import io
 import logging
 
 from PIL import Image
 
+from app.services.images import open_image
 from app.services.llm import TokenUsage, ai_client
 
 logger = logging.getLogger(__name__)
@@ -136,7 +138,7 @@ async def generate_illustration(
     parts: list[dict] = []
     if reference_images:
         for img_bytes in reference_images:
-            resized = _resize_for_reference(img_bytes)
+            resized = await asyncio.to_thread(_resize_for_reference, img_bytes)
             parts.append(
                 {
                     "inline_data": {
@@ -213,7 +215,7 @@ async def generate_illustration(
 
 def _resize_for_reference(raw_bytes: bytes, max_size: int = 512) -> bytes:
     """Resize reference image to 512px max for API input budget."""
-    img = Image.open(io.BytesIO(raw_bytes))
+    img = open_image(io.BytesIO(raw_bytes))
     img = img.convert("RGB")
     if max(img.size) > max_size:
         img.thumbnail((max_size, max_size), Image.LANCZOS)
@@ -224,7 +226,7 @@ def _resize_for_reference(raw_bytes: bytes, max_size: int = 512) -> bytes:
 
 def _resize_image(raw_bytes: bytes, max_size: int = 1024) -> bytes:
     """Resize image to max_size on its longest side, return PNG bytes."""
-    img = Image.open(io.BytesIO(raw_bytes))
+    img = open_image(io.BytesIO(raw_bytes))
     img = img.convert("RGB")
     if max(img.size) > max_size:
         img.thumbnail((max_size, max_size), Image.LANCZOS)

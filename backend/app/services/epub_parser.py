@@ -1,9 +1,11 @@
+import io
 import logging
 import posixpath
 import re
 from functools import cache
 from typing import Any
 
+from app.services.images import open_image
 from app.services.isbn import is_valid_isbn
 from app.services.markup import attribute_values
 from app.services.storage import save_cover_bytes
@@ -287,7 +289,10 @@ def extract_cover(file_path: str, cover_path: str) -> bool:
         if cover_item is None:
             return False
 
-        return save_cover_bytes(cover_item.get_content(), cover_path)
+        picture = cover_item.get_content()
+        # (Raises for one that is not to be decoded.)
+        open_image(io.BytesIO(picture)).close()
+        return save_cover_bytes(picture, cover_path)
 
     except Exception:
         return False

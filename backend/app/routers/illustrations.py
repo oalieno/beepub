@@ -1,3 +1,4 @@
+import asyncio
 import os
 import uuid
 from typing import Annotated
@@ -14,6 +15,7 @@ from app.models.illustration import Illustration
 from app.models.user import User
 from app.schemas.illustration import IllustrationCreate, IllustrationOut, StylePromptOut
 from app.services.access import get_accessible_book
+from app.services.archive_limits import BookZip
 from app.services.book_files import contents_epub
 from app.services.gemini import get_style_prompts
 from app.services.storage import delete_file, get_illustration_path
@@ -35,6 +37,11 @@ async def list_illustrations(
         .order_by(Illustration.created_at.asc())
     )
     return result.scalars().all()
+
+
+def _is_in_book(epub_path: str, name: str) -> bool:
+    with BookZip(epub_path) as zf:
+        return name in zf.namelist()
 
 
 @router.post(
@@ -72,15 +79,11 @@ async def create_illustration(
         contents = await contents_epub(book)
         for ref in body.reference_images:
             if ref.source == "epub":
-                # Validate path exists in the epub
-                import zipfile
-
-                with zipfile.ZipFile(contents, "r") as zf:
-                    if ref.path not in zf.namelist():
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Image path not found in EPUB: {ref.path}",
-                        )
+                if not await asyncio.to_thread(_is_in_book, contents, ref.path):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Image path not found in EPUB: {ref.path}",
+                    )
                 resolved_refs.append(
                     {
                         "type": "epub",

@@ -12,9 +12,9 @@ from dataclasses import asdict, dataclass
 from functools import cache
 
 from lxml import etree
-from PIL import Image
 
 from app.services.archive_limits import MAX_DOCUMENT_SIZE, BookZip
+from app.services.images import image_size
 from app.services.markup import attribute_values
 
 _CONTAINER_NS = {"c": "urn:oasis:names:tc:opendocument:xmlns:container"}
@@ -161,8 +161,8 @@ def read_page_manifest(file_path: str) -> PageManifest:
             if size is None and image is not None:
                 try:
                     # (Only as far as it says how large the picture is.)
-                    with zf.open(image) as file, Image.open(file) as im:
-                        size = im.size
+                    with zf.open(image) as file:
+                        size = image_size(file)
                 except Exception:
                     size = None
             return image, size
