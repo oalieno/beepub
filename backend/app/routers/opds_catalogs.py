@@ -434,6 +434,8 @@ async def import_book(
 
         # (A TXT or a comic without a title of its own takes the file's name.)
         filename = f"{_safe_stem(body.title or Path(name or '').stem)}{suffix}"
+        # (As with an upload: the connection is not kept while it waits.)
+        await db.commit()
         with open(tmp, "rb") as f:
             upload = UploadFile(file=f, filename=filename)
             book = await ingest_upload(upload, current_user, lib_id, db)

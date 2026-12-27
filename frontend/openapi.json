@@ -14495,7 +14495,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "The server answers. (Clients use this to tell \"offline\" from\n\"online\" — it stays cheap and says nothing about what is behind it.)",
+        "description": "The server answers. (Clients use this to tell \"offline\" from\n\"online\" — it stays cheap and says nothing about what is behind it —\nand the app, to tell whether the two versions go together.)",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {

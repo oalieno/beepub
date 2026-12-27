@@ -1868,7 +1868,8 @@ export interface paths {
         /**
          * Health
          * @description The server answers. (Clients use this to tell "offline" from
-         *     "online" — it stays cheap and says nothing about what is behind it.)
+         *     "online" — it stays cheap and says nothing about what is behind it —
+         *     and the app, to tell whether the two versions go together.)
          */
         get: operations["health_api_health_get"];
         put?: never;

@@ -44,31 +44,24 @@ def cover_url_allowed(url: str) -> bool:
 # covers otherwise run to tens of GB.
 COVER_MAX_WIDTH = 800
 COVER_JPEG_QUALITY = 85
-# A small file can be a very large picture. This is some 5,800 by 8,600: no
-# cover comes near it, and decoding one takes a few hundred MB.
-MAX_IMAGE_PIXELS = 50_000_000
-# What an image fetched from elsewhere may be. Pillow reads some forty
-# formats more, which no website shows as a cover.
-FETCHED_IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "AVIF")
 
 
-def encode_cover(data: bytes, formats: tuple[str, ...] | None = None) -> bytes:
+def encode_cover(data: bytes) -> bytes:
     """Arbitrary image bytes as the canonical cover JPEG: upright, RGB
     (transparency flattened onto white), at most COVER_MAX_WIDTH wide —
-    never upscaled. Raises on anything Pillow can't decode, or that is not
-    in one of ``formats``, or that has too many pixels."""
+    never upscaled. Raises on anything that is not to be decoded
+    (services/images.py) or cannot be."""
     import io
 
     from PIL import Image, ImageFile, ImageOps
+
+    from app.services.images import open_image
 
     # A file cut a few bytes short (no end marker) still shows in every
     # browser; take it as they do rather than call the cover broken.
     ImageFile.LOAD_TRUNCATED_IMAGES = True
 
-    with Image.open(io.BytesIO(data), formats=formats) as img:
-        # (Known from the header: nothing is decoded yet.)
-        if img.width * img.height > MAX_IMAGE_PIXELS:
-            raise ValueError(f"Image too large: {img.width}x{img.height}")
+    with open_image(io.BytesIO(data)) as img:
         img = ImageOps.exif_transpose(img)
         if img.mode in ("RGBA", "LA", "PA") or (
             img.mode == "P" and "transparency" in img.info
@@ -96,7 +89,7 @@ async def encode_fetched_image(data: bytes) -> bytes:
     """An image from another website as a JPEG of our own making. Nothing
     of the file it came in is kept. Raises when it is no such image."""
     return await asyncio.get_running_loop().run_in_executor(
-        _fetched_images, encode_cover, data, FETCHED_IMAGE_FORMATS
+        _fetched_images, encode_cover, data
     )
 
 
@@ -194,14 +187,12 @@ def place_cover(tmp_path: str, dest_path: str) -> None:
     write_cover_thumbnail(dest_path)
 
 
-def save_cover_bytes(
-    data: bytes, dest_path: str, formats: tuple[str, ...] | None = None
-) -> bool:
+def save_cover_bytes(data: bytes, dest_path: str) -> bool:
     """Decode-and-re-encode arbitrary image bytes into the canonical
     JPEG cover. The decode is the validation — non-image payloads
     return False and leave no file behind."""
     try:
-        encoded = encode_cover(data, formats)
+        encoded = encode_cover(data)
         os.makedirs(os.path.dirname(dest_path), exist_ok=True)
         with open(dest_path, "wb") as f:
             f.write(encoded)
@@ -244,7 +235,7 @@ async def download_cover(url: str, dest_path: str, allowed: outbound.Allowlist) 
                     return False
                 data = await resp.aread()
         return await asyncio.get_running_loop().run_in_executor(
-            _fetched_images, save_cover_bytes, data, dest_path, FETCHED_IMAGE_FORMATS
+            _fetched_images, save_cover_bytes, data, dest_path
         )
     except outbound.Blocked:
         raise

@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from app import outbound
 from app.database import AsyncSessionLocal, engine
-from app.services import storage
+from app.services import images
 from tests.factories.comic import build_cbz
 from tests.factories.epub import build_epub
 from tests.factories.fb2 import build_fb2, zipped
@@ -68,7 +68,7 @@ IMAGES = {
     "/covers/two-types": (PAGE, "image/png,text/html"),
     "/covers/png-and-page": (_image(4, 6) + PAGE, "image/png,text/html"),
     "/covers/svg": (b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml"),
-    "/covers/tiff": (_image(4, 6, "TIFF"), "image/tiff"),
+    "/covers/ppm": (_image(4, 6, "PPM"), "image/x-portable-pixmap"),
 }
 # What the account opens on the catalog's host, and what is no feed.
 PAGES = {
@@ -294,7 +294,7 @@ async def test_an_image_is_made_anew(admin_client, upstream, path, size):
 
 
 @pytest.mark.parametrize(
-    "path", ["/covers/two-types", "/covers/svg", "/covers/tiff", "/opds/root"]
+    "path", ["/covers/two-types", "/covers/svg", "/covers/ppm", "/opds/root"]
 )
 async def test_what_is_no_image_is_refused(admin_client, upstream, path):
     catalog = await _add(admin_client)
@@ -309,7 +309,7 @@ async def test_what_is_no_image_is_refused(admin_client, upstream, path):
 async def test_an_image_of_too_many_pixels_is_refused(
     admin_client, upstream, monkeypatch
 ):
-    monkeypatch.setattr(storage, "MAX_IMAGE_PIXELS", 1400 * 2100 - 1)
+    monkeypatch.setattr(images, "MAX_IMAGE_PIXELS", 1400 * 2100 - 1)
     catalog = await _add(admin_client)
     response = await admin_client.get(
         f"/api/opds-catalogs/{catalog['id']}/image",

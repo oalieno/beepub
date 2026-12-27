@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, mock_open, patch
 import pytest
 from fastapi import HTTPException
 
-from app.services import storage
+from app.services import images, storage
 from app.services.storage import (
     COVER_MAX_WIDTH,
     MAX_UPLOAD_SIZE,
@@ -313,7 +313,7 @@ def test_encode_cover_takes_a_jpeg_cut_short():
 def test_encode_cover_refuses_a_picture_of_too_many_pixels(monkeypatch):
     """A small file can be a very large picture."""
     data = _image_bytes("L", (1000, 1500), 0, "PNG")
-    monkeypatch.setattr(storage, "MAX_IMAGE_PIXELS", 1000 * 1500 - 1)
+    monkeypatch.setattr(images, "MAX_IMAGE_PIXELS", 1000 * 1500 - 1)
     with pytest.raises(ValueError, match="too large"):
         encode_cover(data)
 
@@ -328,14 +328,14 @@ async def test_a_fetched_image_becomes_a_jpeg(fmt):
 
 async def test_a_fetched_image_is_of_a_kind_the_web_shows():
     with pytest.raises(OSError):
-        await encode_fetched_image(_image_bytes("RGB", (4, 6), "teal", "TIFF"))
+        await encode_fetched_image(_image_bytes("RGB", (4, 6), "teal", "PPM"))
 
 
 async def test_fetched_images_are_decoded_two_at_a_time(monkeypatch):
     lock = threading.Lock()
     now = most = 0
 
-    def slowly(_data, _formats):
+    def slowly(_data):
         nonlocal now, most
         with lock:
             now += 1
