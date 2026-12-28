@@ -23,6 +23,10 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.apple.com/app/id6761373782"><img src="docs/src/assets/app-store.svg" alt="Download on the App Store" height="44"></a>
+</p>
+
+<p align="center">
   <img src="docs/src/assets/screenshots/hero.webp" alt="BeePub: the library on a desktop, a vertical Chinese book in the reader, and an English book with a highlight on a phone">
 </p>
 

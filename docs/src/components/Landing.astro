@@ -4,6 +4,8 @@
 import { Code } from "@astrojs/starlight/components";
 import StarlightHero from "@astrojs/starlight/components/Hero.astro";
 import { Image } from "astro:assets";
+import appStoreEn from "../assets/app-store.svg";
+import appStoreZh from "../assets/app-store.zh-TW.svg";
 import libraryEn from "../assets/home/library.webp";
 import libraryZh from "../assets/home/library.zh-TW.webp";
 import { icons } from "./icons";
@@ -18,6 +20,7 @@ const t = zh
   ? {
       install: "安裝",
       demo: "線上試用",
+      app: "在 App Store 下載 iPhone 與 iPad app",
       shot: "以封面瀏覽的書庫",
       features: [
         {
@@ -63,6 +66,7 @@ const t = zh
   : {
       install: "Install",
       demo: "Try the demo",
+      app: "Download the iPhone and iPad app on the App Store",
       shot: "A library browsed by its covers",
       features: [
         {
@@ -127,6 +131,9 @@ docker compose up -d`;
             {t.demo}
           </a>
         </p>
+        <a class="app-store" href="https://apps.apple.com/app/id6761373782">
+          <img src={(zh ? appStoreZh : appStoreEn).src} alt={t.app} height="44" />
+        </a>
         <Image
           class="shot"
           src={zh ? libraryZh : libraryEn}
@@ -252,6 +259,17 @@ docker compose up -d`;
 
   .button.primary:hover {
     background: var(--sl-color-gray-2);
+  }
+
+  .app-store {
+    display: inline-block;
+    margin-top: 1.25rem;
+  }
+
+  .app-store img {
+    display: block;
+    width: auto;
+    height: 2.75rem;
   }
 
   .shot {

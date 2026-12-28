@@ -23,6 +23,10 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.apple.com/app/id6761373782"><img src="docs/src/assets/app-store.zh-TW.svg" alt="在 App Store 下載" height="44"></a>
+</p>
+
+<p align="center">
   <img src="docs/src/assets/screenshots/hero.zh-TW.webp" alt="BeePub：電腦上的書庫、直排中文書的閱讀畫面，以及手機上有畫線的英文書">
 </p>
 
