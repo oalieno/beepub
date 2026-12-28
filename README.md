@@ -61,7 +61,7 @@ library page in about 20 ms and most searches within 50 ms.
 
 ### Devices and integrations
 
-- **iOS app (coming soon)** for iPhone and iPad: download books and read
+- **[iOS app](https://apps.apple.com/app/id6761373782)** for iPhone and iPad: download books and read
   offline, or keep a library on the device without a server
 - **KOReader**: reading progress syncs through BeePub's own server
 - **OPDS**: browse and download from any reader app, or add other OPDS

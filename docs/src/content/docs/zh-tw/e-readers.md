@@ -79,7 +79,7 @@ BeePub 伺服器也可以連接其他 OPDS 目錄，例如 calibre-web，並將�
 
 ## 不連接伺服器的 app
 
-BeePub 的 iPhone 與 iPad app（即將推出）可以不連接伺服器，單獨使用。選擇**這台裝置**後，書籍存放在裝置上，並可加入 OPDS 目錄與連接 KOReader 同步伺服器。
+[BeePub 的 iPhone 與 iPad app](https://apps.apple.com/app/id6761373782)可以不連接伺服器，單獨使用。選擇**這台裝置**後，書籍存放在裝置上，並可加入 OPDS 目錄與連接 KOReader 同步伺服器。
 
 連接 BeePub 伺服器時，閱讀進度由該伺服器同步，不需要以下設定。
 

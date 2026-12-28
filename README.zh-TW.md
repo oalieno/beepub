@@ -50,7 +50,7 @@ BeePub 是自架的電子書庫，書籍存放在自己的伺服器，可在瀏�
 
 ### 跨裝置閱讀與整合
 
-- **iOS app（即將推出）**：支援 iPhone 與 iPad，可下載書籍離線閱讀，也可不連接伺服器單獨使用
+- **[iOS app](https://apps.apple.com/app/id6761373782)**：支援 iPhone 與 iPad，可下載書籍離線閱讀，也可不連接伺服器單獨使用
 - **KOReader**：內建進度同步伺服器，無須另外架設
 - **OPDS**：支援 OPDS 的閱讀 app 皆可瀏覽與下載書籍，也能在 BeePub 中加入其他 OPDS 目錄
 - **Calibre**：可直接連結現有書庫，僅讀取，不會修改書籍檔案與 `metadata.db`

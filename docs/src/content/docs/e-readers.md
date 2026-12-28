@@ -117,7 +117,7 @@ feed URL if the catalog has moved there.
 
 ## The app without a server
 
-The BeePub app for iPhone and iPad (coming soon) can be used on its own. Choose
+The [BeePub app for iPhone and iPad](https://apps.apple.com/app/id6761373782) can be used on its own. Choose
 **This device**: books are then kept on the device, and you can add OPDS catalogs
 and connect to a KOReader sync server.
 
