@@ -1,11 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import * as m from "#lib/paraglide/messages.js";
+  import {
+    RECENT_WEEKS,
+    dateKey,
+    recentWeeks,
+    yearWeeks,
+  } from "#lib/readingWeeks.ts";
 
   let {
     data = [],
     year,
   }: {
+    /** The year's reading, and what the recent weeks show of the year before. */
     data: { date: string; seconds: number }[];
     year: number;
   } = $props();
@@ -13,7 +20,6 @@
   // On phones the 53-column year grid is ~750px wide — it either clips or
   // buries "now" behind a scroll hunt. Default to the trailing weeks there,
   // with a toggle to expand to the full year.
-  const COMPACT_WEEKS = 16;
   let isNarrow = $state(false);
   let expanded = $state(false);
   let scrollEl: HTMLDivElement | undefined = $state();
@@ -55,8 +61,6 @@
     return map;
   });
 
-  let maxSeconds = $derived(Math.max(1, ...data.map((d) => d.seconds)));
-
   function getLevel(seconds: number): number {
     if (seconds === 0) return -1;
     const ratio = seconds / maxSeconds;
@@ -67,53 +71,42 @@
     return 4;
   }
 
-  let weeks = $derived.by(() => {
-    const result: { date: string; seconds: number }[][] = [];
-    const jan1 = new Date(year, 0, 1);
-    const dayOfWeek = (jan1.getDay() + 6) % 7;
-    const start = new Date(jan1);
-    start.setDate(start.getDate() - dayOfWeek);
+  const today = new Date();
 
-    for (let w = 0; w < 53; w++) {
-      const week: { date: string; seconds: number }[] = [];
-      for (let d = 0; d < 7; d++) {
-        const current = new Date(start);
-        current.setDate(start.getDate() + w * 7 + d);
-        const dateStr = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, "0")}-${String(current.getDate()).padStart(2, "0")}`;
-        const inYear = current.getFullYear() === year;
-        week.push({
-          date: inYear ? dateStr : "",
-          seconds: inYear ? (secondsMap.get(dateStr) ?? 0) : -1,
-        });
-      }
-      result.push(week);
-    }
-    return result;
-  });
+  let weeks = $derived(yearWeeks(year));
 
   // The week containing today; falls back to the year's last week when
   // viewing a past year.
   let endWeekIndex = $derived.by(() => {
-    const today = new Date();
-    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    const idx = weeks.findIndex((w) => w.some((c) => c.date === todayStr));
+    const idx = weeks.findIndex((week) => week.includes(dateKey(today)));
     return idx === -1 ? weeks.length - 1 : idx;
   });
 
-  let visibleWeeks = $derived.by(() => {
-    if (!compact) return weeks;
-    return weeks.slice(
-      Math.max(0, endWeekIndex - (COMPACT_WEEKS - 1)),
-      endWeekIndex + 1,
-    );
-  });
+  // Not a slice of the year: in January that is one week, and one column
+  // takes the whole width.
+  let visibleWeeks = $derived(
+    compact
+      ? recentWeeks(
+          today.getFullYear() === year ? today : new Date(year, 11, 31),
+        )
+      : weeks,
+  );
 
-  let totalSeconds = $derived(data.reduce((sum, d) => sum + d.seconds, 0));
+  let yearData = $derived(data.filter((d) => d.date.startsWith(`${year}-`)));
+
+  let maxSeconds = $derived(
+    Math.max(
+      1,
+      ...yearData.map((d) => d.seconds),
+      ...visibleWeeks.flat().map((date) => secondsMap.get(date ?? "") ?? 0),
+    ),
+  );
+
+  let totalSeconds = $derived(yearData.reduce((sum, d) => sum + d.seconds, 0));
   let totalHours = $derived(Math.floor(totalSeconds / 3600));
   let remainingMinutes = $derived(Math.floor((totalSeconds % 3600) / 60));
 
   function formatTooltip(date: string, seconds: number): string {
-    if (!date) return "";
     if (seconds === 0) return `${date}: ${m.heatmap_no_reading()}`;
     const h = Math.floor(seconds / 3600);
     const min = Math.floor((seconds % 3600) / 60);
@@ -160,15 +153,16 @@
     >
       {#each { length: 7 } as _, dayIndex}
         {#each visibleWeeks as week}
-          {@const cell = week[dayIndex]}
-          {#if cell.seconds === -1}
+          {@const date = week[dayIndex]}
+          {#if date === null}
             <div class="w-full aspect-square"></div>
           {:else}
-            {@const level = getLevel(cell.seconds)}
+            {@const seconds = secondsMap.get(date) ?? 0}
+            {@const level = getLevel(seconds)}
             <div
               class="w-full aspect-square rounded-[2px]"
               style="background: {level >= 0 ? LEVELS[level] : 'var(--muted)'}"
-              title={formatTooltip(cell.date, cell.seconds)}
+              title={formatTooltip(date, seconds)}
             ></div>
           {/if}
         {/each}
@@ -185,7 +179,7 @@
         onclick={() => (expanded = !expanded)}
       >
         {expanded
-          ? m.heatmap_show_recent({ count: String(COMPACT_WEEKS) })
+          ? m.heatmap_show_recent({ count: String(RECENT_WEEKS) })
           : m.heatmap_show_year()}
       </button>
     {:else}

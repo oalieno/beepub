@@ -13,6 +13,7 @@
   import ReadingStreakCard from "#lib/components/ReadingStreakCard.svelte";
   import { booksApi } from "#lib/api/books.ts";
   import { coverUrl } from "#lib/api/client.ts";
+  import { recentYears } from "#lib/readingWeeks.ts";
   import { isOnline } from "#lib/services/network.ts";
   import { readingSyncStamp } from "#lib/services/readingSync.ts";
   import type {
@@ -34,11 +35,21 @@
   let hasLoadedOnline = $state(false);
   let loadFailed = $state(false);
 
+  /** This year's reading, and last year's while the recent weeks reach it. */
+  async function loadReadingActivity() {
+    const years = await Promise.all(
+      recentYears(new Date()).map((year) =>
+        booksApi.getReadingActivity(year).catch(() => []),
+      ),
+    );
+    return years.flat();
+  }
+
   async function loadOnlineData() {
     try {
       const [libs, activity, stats, currentlyReading] = await Promise.all([
         librariesApi.list(),
-        booksApi.getReadingActivity(currentYear).catch(() => []),
+        loadReadingActivity(),
         booksApi.getReadingStats().catch(() => null),
         booksApi
           .getMyBooks({
